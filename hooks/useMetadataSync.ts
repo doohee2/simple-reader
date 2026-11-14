@@ -36,7 +36,16 @@ export function useMetadataSync(fileId: string | null) {
   const isSyncingRef = useRef(false);
 
   const manualSync = useCallback(async () => {
-    if (!fileId || !userId || isSyncingRef.current || fileId.startsWith('local-')) return;
+    if (
+      !fileId ||
+      !userId ||
+      session?.error === "RefreshAccessTokenError" ||
+      (typeof navigator !== "undefined" && !navigator.onLine) ||
+      isSyncingRef.current ||
+      fileId.startsWith("local-")
+    ) {
+      return;
+    }
     isSyncingRef.current = true;
     setIsSyncing(true);
 
@@ -155,7 +164,7 @@ export function useMetadataSync(fileId: string | null) {
         isSyncingRef.current = false;
         setIsSyncing(false);
       }
-  }, [fileId, userId]);
+  }, [fileId, userId, session?.error]);
 
   useEffect(() => {
     manualSync();
@@ -164,28 +173,36 @@ export function useMetadataSync(fileId: string | null) {
   }, [manualSync]);
 
   const pushSingleItemToServer = async (item: PdfMetadata) => {
-    const res = await fetchWithSessionRetry("/api/metadata/sync", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        upsertItems: [{
-          id: item.id,
-          file_id: item.fileId,
-          page: item.page,
-          type: item.type,
-          selected_text: item.selectedText,
-          content: item.content,
-          updated_at: item.updatedAt,
-          deleted_at: item.deletedAt || null
-        }]
-      })
-    });
-    
-    if (res.ok) {
-      item.isUnsynced = false;
+    try {
+      const res = await fetchWithSessionRetry("/api/metadata/sync", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          upsertItems: [{
+            id: item.id,
+            file_id: item.fileId,
+            page: item.page,
+            type: item.type,
+            selected_text: item.selectedText,
+            content: item.content,
+            updated_at: item.updatedAt,
+            deleted_at: item.deletedAt || null
+          }]
+        })
+      });
+      
+      if (res.ok) {
+        item.isUnsynced = false;
+        await db.pdfMetadata.put(item);
+      } else {
+        item.isUnsynced = true;
+        await db.pdfMetadata.put(item);
+        throw new Error("서버 동기화 실패");
+      }
+    } catch (err) {
+      item.isUnsynced = true;
       await db.pdfMetadata.put(item);
-    } else {
-      throw new Error("서버 동기화 실패");
+      throw err;
     }
   };
 

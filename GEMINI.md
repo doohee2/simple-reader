@@ -238,9 +238,13 @@ simple-reader/
 ### **C. 세션 지속성 및 자동 복구 (Session Persistence)**
 1. **치명적/일시적 실패 분리 (`auth.ts`)**:
    - Access Token 갱신 실패를 `invalid_grant`(권한 철회 등 치명적 오류)와 일시적 네트워크 오류로 구분했습니다. 일시적 실패 시 강제 로그아웃을 유발하지 않고 기존 토큰을 유지해 UX 단절을 방지합니다.
-2. **`fetchWithSessionRetry` 공용 헬퍼 도입**:
-   - API 호출 중 401(토큰 만료) 응답을 만나면 내부적으로 NextAuth의 `getSession()`을 호출해 토큰을 최신으로 갱신한 뒤, 투명하게 1회 자동 재시도합니다. (드라이브 목록, 다운로드, AI 번역, 동기화 전반에 적용).
-3. **사전 갱신(Early Refresh) 및 180일 장기 세션**:
+2. **`fetchWithSessionRetry` 공용 헬퍼 고도화 (병렬 충돌 방어 및 오프라인 격리)**:
+   - API 호출 중 401(토큰 만료) 응답을 만나면 온라인(`navigator.onLine`) 상태일 때만 NextAuth의 `getSession()`을 호출해 토큰을 갱신한 뒤 투명하게 1회 재시도합니다.
+   - 여러 API 요청이 동시에 401을 마주치더라도 단일 `refreshPromise`를 공유하여 `getSession()` 중복 호출을 차단하며, 치명적 만료(`RefreshAccessTokenError`) 판정 시 `isFatalSessionError` 플래그를 잠그고 `"session-expired"` 커스텀 이벤트를 발행합니다.
+3. **인앱 세션 만료 안내 모달 및 오프라인 독서 보호 (`Header.tsx`)**:
+   - 세션이 만료되더라도 강제 리다이렉트나 브라우저 `alert()`로 독서 흐름을 끊지 않고, `isHandlingExpiryRef` 가드를 통해 단 1회만 **인앱 세션 만료 안내 모달(`isSessionExpiredOpen`)**을 표시합니다 (오프라인 `!isOnline` 상태에서는 모달 검사를 유보하여 오프라인 독서를 온전히 유지).
+   - 사용자가 **[나중에 (조회 유지)]**를 선택하면 로컬 캐시된 PDF와 메모를 계속 열람할 수 있으며, 이 상태에서 작성한 메모는 `isUnsynced: true`로 보관되어 추후 **[다시 로그인]** 시 안전하게 동기화됩니다.
+4. **사전 갱신(Early Refresh) 및 180일 장기 세션**:
    - 토큰 만료 60초 전부터 사전 갱신을 시도하며, 브라우저 세션 쿠키 수명(`maxAge`)을 **180일**로 대폭 연장하여 재로그인 피로도를 최소화했습니다.
 
 ---
@@ -255,8 +259,9 @@ simple-reader/
 2. **초정밀 능동 회선 판독기 (`useNetworkStatus.ts`)**:
    - `navigator.onLine`의 가짜 온라인 신호에 속지 않도록, 15초 주기 및 윈도우 포커스 시 `/manifest.json?_t=...`로 `HEAD` 요청(1.2초 타임아웃)을 날려 실제 통신 가능 여부를 검증합니다.
    - 오프라인 판정 시 React Query 재시도를 즉각 차단하여 무한 로딩을 방지하고 헤더에 빨간색 오프라인 펄스 배지를 띄웁니다.
-3. **로그아웃 시 오프라인 캐시 폭파 (Cache Purging)**:
-   - 공용 PC 환경 보호를 위해 로그아웃 클릭 시 `window.caches.keys()`를 순회하여 브라우저에 저장된 서비스 워커 캐시를 완전히 삭제합니다.
+3. **캐시 삭제(Cache Purging) 정책 분리**:
+   - **시스템 세션 만료 시**: 오프라인 독서 데이터 및 PWA 앱 셸 보호를 위해 `window.caches`를 절대 삭제하지 않습니다.
+   - **사용자 수동 로그아웃 시**: 공용 PC 환경에서의 개인정보 보호를 위해 사용자가 직접 헤더의 로그아웃 버튼을 클릭했을 때만 `window.caches.keys()`를 순회하여 서비스 워커 캐시를 완전히 삭제합니다.
 
 ---
 

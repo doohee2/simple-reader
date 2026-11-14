@@ -3,7 +3,7 @@
 import { Panel, Group as PanelGroup, Separator as PanelResizeHandle } from "react-resizable-panels";
 import dynamic from "next/dynamic";
 import { useEffect, useState } from "react";
-import { useSession, signIn } from "next-auth/react";
+import { useSession } from "next-auth/react";
 import AiAssistantPanel from "./AiAssistantPanel";
 import MobileBottomSheet from "./MobileBottomSheet";
 import BottomNavBar from "./BottomNavBar";
@@ -18,7 +18,7 @@ const PdfViewer = dynamic(() => import("./PdfViewer"), {
 });
 
 export default function Workspace() {
-  const { data: session, status } = useSession();
+  const { status } = useSession();
   const [isMobile, setIsMobile] = useState(false);
   const [mounted, setMounted] = useState(false);
 
@@ -32,15 +32,6 @@ export default function Workspace() {
     window.addEventListener("resize", checkMobile);
     return () => window.removeEventListener("resize", checkMobile);
   }, []);
-
-  useEffect(() => {
-    if (session?.error === "RefreshAccessTokenError") {
-      if ('caches' in window) {
-        window.caches.keys().then(names => Promise.all(names.map(name => window.caches.delete(name)))).catch(err => console.error("Cache purge failed on session expired:", err));
-      }
-      signIn("google", { prompt: "login" }); // Force sign in to obtain a new set of tokens
-    }
-  }, [session]);
 
   // Hydration mismatch 방지
   if (!mounted) {

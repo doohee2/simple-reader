@@ -1,9 +1,10 @@
 "use client";
 
-import { Library, X } from "lucide-react";
+import { Library, X, AlertTriangle } from "lucide-react";
 import { signIn, signOut, useSession } from "next-auth/react";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useNetworkStatus } from "@/hooks/useNetworkStatus";
+import { resetFatalSessionError } from "@/lib/fetchWithSessionRetry";
 import DrivePickerModal from "./DrivePickerModal";
 import StorageManagerModal from "./StorageManagerModal";
 import BookInfoModal from "./BookInfoModal";
@@ -15,10 +16,42 @@ export default function Header() {
   const { data: session, status } = useSession();
   const [isInfoModalOpen, setIsInfoModalOpen] = useState(false);
   const [isBookInfoModalOpen, setIsBookInfoModalOpen] = useState(false);
+  const [isSessionExpiredOpen, setIsSessionExpiredOpen] = useState(false);
+  const isHandlingExpiryRef = useRef(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const { isOnline } = useNetworkStatus();
   const [isUpdating, setIsUpdating] = useState(false);
   const [imgError, setImgError] = useState(false);
+
+  // 온라인 상태에서만 세션 만료(RefreshAccessTokenError) 검사 및 단 1회 인앱 모달 노출
+  useEffect(() => {
+    if (!isOnline) return;
+
+    if (session?.error === "RefreshAccessTokenError") {
+      if (!isHandlingExpiryRef.current) {
+        isHandlingExpiryRef.current = true;
+        // eslint-disable-next-line react-hooks/set-state-in-effect
+        setIsSessionExpiredOpen(true);
+      }
+    } else if (status === "authenticated" && !session?.error) {
+      isHandlingExpiryRef.current = false;
+      resetFatalSessionError();
+    }
+  }, [session, status, isOnline]);
+
+  // fetchWithSessionRetry에서 발생한 치명적 401 세션 만료 이벤트 수신
+  useEffect(() => {
+    const handleSessionExpired = () => {
+      if (!isOnline) return;
+      if (!isHandlingExpiryRef.current) {
+        isHandlingExpiryRef.current = true;
+        setIsSessionExpiredOpen(true);
+      }
+    };
+
+    window.addEventListener("session-expired", handleSessionExpired);
+    return () => window.removeEventListener("session-expired", handleSessionExpired);
+  }, [isOnline]);
   
   const { 
     selectedFileId,
@@ -195,7 +228,10 @@ export default function Header() {
           ) : (
             /* 비로그인 상태 */
             <button 
-              onClick={() => signIn("google")}
+              onClick={() => {
+                resetFatalSessionError();
+                signIn("google");
+              }}
               className={iconButtonClass}
               title="Google 로그인"
             >
@@ -223,6 +259,44 @@ export default function Header() {
         fileName={selectedFileName}
         fileSize={selectedFileSize}
       />
+
+      {isSessionExpiredOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
+          <div className="bg-surface rounded-xl shadow-xl max-w-sm w-full p-6 relative border border-outline-variant">
+            <button
+              onClick={() => setIsSessionExpiredOpen(false)}
+              className="absolute top-4 right-4 text-on-surface-variant hover:text-on-surface"
+            >
+              <X size={20} />
+            </button>
+            <div className="flex items-center gap-2.5 mb-4 text-primary">
+              <AlertTriangle size={24} className="text-primary flex-shrink-0" />
+              <h3 className="text-title-md font-bold text-on-surface">Google 계정 연결 만료</h3>
+            </div>
+            <p className="text-ui-body text-on-surface-variant mb-6 leading-relaxed">
+              Google 계정 연결이 만료되었습니다. 최신 데이터를 동기화하려면 다시 로그인해 주세요.
+            </p>
+            <div className="flex items-center justify-end gap-2 pt-2 border-t border-outline-variant">
+              <button
+                onClick={() => setIsSessionExpiredOpen(false)}
+                className="px-4 py-2 text-ui-label-bold text-on-surface-variant hover:text-on-surface hover:bg-surface-variant rounded-lg transition-colors"
+              >
+                나중에 (조회 유지)
+              </button>
+              <button
+                onClick={() => {
+                  setIsSessionExpiredOpen(false);
+                  resetFatalSessionError();
+                  signIn("google");
+                }}
+                className="px-4 py-2 text-ui-label-bold bg-primary text-on-primary hover:bg-primary/90 rounded-lg shadow-sm transition-colors"
+              >
+                다시 로그인
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {isInfoModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
