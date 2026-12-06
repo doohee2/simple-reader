@@ -2,7 +2,7 @@
 
 ## 1. 프로젝트 개요 (Project Overview)
 
-**Simple Reader**는 구글 드라이브(Google Drive) 및 로컬 저장소에 보관된 대용량 PDF 문서를 0.1초 만에 불러와 쾌적하게 열람하고, 모르는 외국어 문장을 드래그하여 즉시 구글 제미나이(Gemini 2.0 Flash) AI로 실시간 번역 및 요약할 수 있는 **PWA 기반 스마트 이북 리더 웹 애플리케이션**입니다.
+**Simple Reader**는 구글 드라이브(Google Drive) 및 로컬 저장소에 보관된 대용량 PDF 문서를 0.1초 만에 불러와 쾌적하게 열람하고, 모르는 외국어 문장을 드래그하여 즉시 구글 제미나이(Gemini AI)로 실시간 번역 및 요약할 수 있는 **PWA 기반 스마트 이북 리더 웹 애플리케이션**입니다.
 
 사내 보안망이나 방화벽 환경에서 구글 공식 Picker Iframe이 차단되는 한계를 극복하기 위해 자체적인 Google Drive REST API 탐색기를 구현하였으며, 대용량 PDF 바이너리 데이터를 브라우저 로컬 저장소(IndexedDB / Dexie.js)에 우선 캐싱하는 **오프라인 퍼스트(Offline-First)** 설계를 채택했습니다. 사용자가 작성한 독서 메모와 책갈피는 Vercel 서버의 API 프록시(`/api/metadata/sync`)를 통해 안전하게 클라우드(Supabase PostgreSQL)에 자동 양방향 동기화되며, 다중 기기(PC, 태블릿, 모바일) 간에 동일한 독서 환경을 제공합니다.
 
@@ -29,7 +29,7 @@ flowchart TD
 
     subgraph External ["External Cloud Services"]
         GoogleDrive[("Google Drive API")]
-        GeminiAI["Google Gemini AI\n(Flash-Lite / Flash / Pro)"]
+        GeminiAI["Google Gemini AI\n(3.5 Flash-Lite / 3.8 Flash / 4 Hydrogen / 4 Neon)"]
         SupabaseDB[("Supabase PostgreSQL\n(pdf_metadata)")]
     end
 
@@ -53,7 +53,7 @@ flowchart TD
    - 만약 CORS 정책이나 사내 보안망 제약으로 직접 다운로드가 실패할 경우, 사용자 확인(`proxy_confirm`)을 거쳐 **2순위인 백엔드 프록시(`/api/drive/download`)**로 안전하게 우회 다운로드합니다.
    - 받아온 `ArrayBuffer`는 브라우저의 `Dexie.js`(`pdfCache`)에 즉시 영구 저장되어, 재방문 시 네트워크 요청 없이 **0.1초 만에 로컬에서 즉각 렌더링**됩니다.
 2. **AI 실시간 번역·요약 및 히스토리**:
-   - 사용자가 PDF 문장을 드래그(또는 직접 입력)하면 플로팅 툴팁이 팝업되며, 번역/요약 요청 시 `/api/translate` 엔드포인트를 통해 선택한 Gemini 모델(`flash-lite`, `flash`, `pro`) 및 커스텀 프롬프트와 함께 실시간 스트리밍 통신(`ReadableStream`)을 수행합니다.
+   - 사용자가 PDF 문장을 드래그(또는 직접 입력)하면 플로팅 툴팁이 팝업되며, 번역/요약 요청 시 `/api/translate` 엔드포인트를 통해 선택한 Gemini Stable 모델(`gemini-3.5-flash-lite`, `gemini-3.8-flash`, `gemini-4-hydrogen`, `gemini-4-neon`) 및 커스텀 프롬프트와 함께 실시간 스트리밍 통신(`ReadableStream`)을 수행합니다. (번역 모드에서는 모델별 최적 `thinkingConfig`를 적용해 속도와 비용을 최적화하며, 백엔드 Zod 화이트리스트로 허용된 모델만 호출합니다.)
    - 질의 내역은 로컬 DB(`aiHistory`)에 자동 보관(파일당 최대 50개 롤링)되어 이전 질의 결과를 언제든 원문과 함께 즉각 복원할 수 있습니다.
 3. **하이브리드 서버 프록시 메타데이터 동기화 (Hybrid Server-Proxy Sync)**:
    - 메모 및 책갈피는 생성 즉시 로컬 DB(`pdfMetadata`)에 반영(UI 딜레이 제로)된 뒤, 백그라운드에서 `/api/metadata/sync` 라우트로 일괄 전송(Upsert)됩니다.
@@ -67,7 +67,7 @@ flowchart TD
 - **Framework**: Next.js 16.2 (App Router), React 19
 - **Language**: TypeScript 5 (엄격한 타입 체크 및 무결성 보장)
 - **Styling**: Tailwind CSS v4 (CSS 변수 기반 다크/라이트 테마 디자인 토큰 시스템)
-- **State Management**: Zustand (`persist` 미들웨어를 통해 마지막 열람 파일, 보기 모드, 테마 상태를 `localStorage`에 영속화)
+- **State Management**: Zustand (`persist` 미들웨어를 통해 마지막 열람 파일, 보기 모드, 테마, 선택된 AI 모델 및 커스텀 프롬프트를 `localStorage`에 영속화)
 - **Data Fetching & Offline Control**: `@tanstack/react-query` (오프라인 시 불필요한 재시도 즉시 차단 및 온라인 복구 시 자동 리페치)
 - **Icons & Typography**: `lucide-react`, Google Material Symbols Outlined, Inter, Merriweather
 - **UI Panels & Layout**: `react-resizable-panels` (데스크탑 좌우 너비 조절), 자체 개발 `MobileBottomSheet` (모바일 상하 제어)
@@ -79,7 +79,7 @@ flowchart TD
 
 ### **백엔드 및 서버리스 API (Backend & API)**
 - **Authentication**: NextAuth.js v5 Beta (Google OAuth 2.0, `drive.readonly` 스코프 적용)
-- **AI Integration**: `@google/genai` (Google Gemini `flash-lite` / `flash` / `pro` 모델 선택 지원, 실시간 Chunk Streaming 출력)
+- **AI Integration**: `@google/genai` (Google Gemini `3.5 Flash-Lite` / `3.8 Flash` / `4 Hydrogen` / `4 Neon` 모델 화이트리스트 지원, `thinkingConfig` 번역 경량 추론, 실시간 Chunk Streaming 출력)
 - **Cloud Database**: `Supabase JS Client` (PostgreSQL 기반, `server-only` 패키지로 백엔드 API 라우트 내에서만 엄격히 구동)
 - **Validation**: `zod` (API 엔드포인트 요청 파라미터 및 본문 엄격 검증)
 - **Network Resilience**: 자체 구현 `fetchWithSessionRetry` (401 토큰 만료 감지 시 세션 자동 갱신 및 투명 재시도)
@@ -158,8 +158,9 @@ simple-reader/
 ### 4. 제미나이 AI 번역/요약, 모델·프롬프트 커스텀 및 히스토리 (`AiAssistantPanel`)
 - **실시간 스트리밍 답변 및 직접 입력 지원**: PDF에서 드래그한 문장뿐만 아니라 입력창에 직접 텍스트를 타이핑하거나 수정하여 질의할 수 있으며, 토큰 단위 실시간 스트리밍 출력을 지원합니다.
 - **AI 모델 선택 및 커스텀 프롬프트**:
-  - 드롭다운을 통해 **`gemini-flash-lite-latest` (기본값)**, **`gemini-flash-latest`**, **`gemini-pro-latest`** 중 원하는 모델을 실시간으로 선택할 수 있습니다.
+  - 드롭다운을 통해 **`빠름 (3.5 Flash-Lite)` (`gemini-3.5-flash-lite`, 기본값)**, **`균형 (3.8 Flash)` (`gemini-3.8-flash`)**, **`고품질 (4 Hydrogen)` (`gemini-4-hydrogen`)**, **`정밀 (4 Neon)` (`gemini-4-neon`)** 중 원하는 Stable 모델을 실시간으로 선택할 수 있으며, 선택한 모델과 커스텀 프롬프트는 `localStorage`에 영속화됩니다.
   - 추가 요청사항 입력창(기본값: `"설명 없이 번역한 결과만"`)을 통해 `"경어체로 번역"`, `"전문용어 원문 병기"` 등 사용자 맞춤 지시사항을 즉시 반영할 수 있습니다.
+  - 백엔드(`/api/translate`)에서는 `lib/constants.ts` 기반 Zod 화이트리스트(`AI_MODEL_IDS`)로 허용된 모델만 검증하며, `translate` 모드 요청 시 `gemini-3.5-flash-lite`에는 `ThinkingLevel.MINIMAL`, `gemini-3.8-flash`와 `gemini-4-hydrogen`에는 `ThinkingLevel.LOW`를 적용해 첫 응답 지연과 토큰 소모를 최적화합니다.
 - **AI 질의 히스토리 자동 보관 (Auto Pruning)**:
   - 번역이나 요약을 실행할 때마다 캡처한 원문 문장, AI 답변, 페이지 번호가 로컬 `aiHistory` 테이블에 자동 저장됩니다.
   - 파일당 **최대 50개**의 최신 내역만 유지하며 초과 시 가장 오래된 기록을 자동 삭제하여 용량을 최적화합니다.
@@ -268,8 +269,8 @@ simple-reader/
 ### **E. 보안 하드닝 (Zero-Leak & Security Hardening)**
 1. **환경변수 격리 (Zero-Leak)**:
    - `GEMINI_API_KEY`, `GOOGLE_CLIENT_SECRET`, `NEXTAUTH_SECRET`, `SUPABASE_URL`, `SUPABASE_ANON_KEY` 등 모든 기밀 키에서 `NEXT_PUBLIC_` 접두사를 완전히 제거하여 브라우저 자바스크립트 번들에 포함되지 않도록 보장합니다.
-2. **입력 검증 및 에러 메시지 위생화**:
-   - 모든 API 요청은 `zod` 스키마를 통해 검증하며, 외부 통신 오류 시 상세 스택 트레이스는 서버 콘솔에만 남기고 클라이언트에는 `"요청을 처리할 수 없습니다."` 또는 표준 에러 포맷으로 위생화하여 반환합니다.
+2. **입력 검증, 모델 화이트리스트 및 에러 메시지 위생화**:
+   - 모든 API 요청은 `zod` 스키마를 통해 검증하며(`/api/translate`는 허용된 Gemini 모델 화이트리스트 `AI_MODEL_IDS`만 통과), 외부 통신 오류 시 상세 스택 트레이스는 서버 콘솔에만 남기고 클라이언트에는 `"요청을 처리할 수 없습니다."` 또는 표준 에러 포맷으로 위생화하여 반환합니다.
 3. **Vercel 6대 강력 HTTP 보안 헤더 (`next.config.ts`)**:
    - `Content-Security-Policy` (CSP): 안전한 외부 폰트/CDN만 허용하고 비인가 스크립트 실행 차단
    - `Strict-Transport-Security` (HSTS): 2년간 HTTPS 접속 강제

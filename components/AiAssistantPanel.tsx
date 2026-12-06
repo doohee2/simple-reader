@@ -7,6 +7,7 @@ import { useMetadataSync } from "@/hooks/useMetadataSync";
 import { useLiveQuery } from "dexie-react-hooks";
 import db from "@/lib/db";
 import { fetchWithSessionRetry } from "@/lib/fetchWithSessionRetry";
+import { AI_MODELS, AiModelId, DEFAULT_AI_MODEL, DEFAULT_CUSTOM_PROMPT, isValidAiModel } from "@/lib/constants";
 
 interface AiAssistantPanelProps {
   forceTab?: "ai" | "memo";
@@ -24,10 +25,10 @@ export default function AiAssistantPanel({ forceTab }: AiAssistantPanelProps = {
     }
   }, [forceTab]);
 
-  const { selectedFileId, selectedText, setSelectedText, currentPage, actionIntent, clearActionIntent, setTargetPage, clearSelectedText } = useStore();
+  const { selectedFileId, selectedText, setSelectedText, currentPage, actionIntent, clearActionIntent, setTargetPage, clearSelectedText, selectedModel, setSelectedModel, customPrompt, setCustomPrompt } = useStore();
   
-  const [selectedModel, setSelectedModel] = useState("gemini-flash-lite-latest");
-  const [customPrompt, setCustomPrompt] = useState("설명 없이 번역한 결과만");
+  const effectiveModel: AiModelId = isValidAiModel(selectedModel) ? selectedModel : DEFAULT_AI_MODEL;
+  const effectiveCustomPrompt = customPrompt ?? DEFAULT_CUSTOM_PROMPT;
   const [translationResult, setTranslationResult] = useState("");
   const [isTranslating, setIsTranslating] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -75,8 +76,8 @@ export default function AiAssistantPanel({ forceTab }: AiAssistantPanelProps = {
         body: JSON.stringify({ 
           text: selectedText, 
           mode, 
-          customPrompt: customPrompt.trim(),
-          model: selectedModel
+          customPrompt: effectiveCustomPrompt.trim(),
+          model: effectiveModel
         }),
       });
 
@@ -126,7 +127,7 @@ export default function AiAssistantPanel({ forceTab }: AiAssistantPanelProps = {
     } finally {
       setIsTranslating(false);
     }
-  }, [selectedText, customPrompt, selectedModel, selectedFileId, currentPage]);
+  }, [selectedText, effectiveCustomPrompt, effectiveModel, selectedFileId, currentPage]);
 
   // actionIntent 감지 (툴팁에서 액션 발생 시)
   useEffect(() => {
@@ -351,26 +352,33 @@ export default function AiAssistantPanel({ forceTab }: AiAssistantPanelProps = {
             <div className="flex flex-col gap-2 mt-0">
               <div className="flex gap-2">
                 <select
-                  value={selectedModel}
-                  onChange={(e) => setSelectedModel(e.target.value)}
-                  className="bg-surface border border-outline-variant rounded-lg px-2 py-2 text-xs text-on-surface focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary transition-all shadow-sm w-[40%]"
+                  value={effectiveModel}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    if (isValidAiModel(val)) {
+                      setSelectedModel?.(val);
+                    }
+                  }}
+                  className="bg-surface border border-outline-variant rounded-lg px-2 py-2 text-xs text-on-surface focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary transition-all shadow-sm w-[42%]"
                   disabled={isTranslating}
                 >
-                  <option value="gemini-flash-lite-latest">gemini-flash-lite-latest</option>
-                  <option value="gemini-flash-latest">gemini-flash-latest</option>
-                  <option value="gemini-pro-latest">gemini-pro-latest</option>
+                  {AI_MODELS.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.label}
+                    </option>
+                  ))}
                 </select>
                 <input
                   type="text"
                   placeholder="추가 요청사항 (예: 경어체로 번역, 설명 생략)"
-                  value={customPrompt}
-                  onChange={(e) => setCustomPrompt(e.target.value)}
+                  value={effectiveCustomPrompt}
+                  onChange={(e) => setCustomPrompt?.(e.target.value)}
                   onKeyDown={(e) => {
                     if (e.key === "Enter" && selectedText && !isTranslating) {
                       handleTranslate("translate");
                     }
                   }}
-                  className="w-[60%] bg-surface border border-outline-variant rounded-lg px-3 py-2 text-xs text-on-surface placeholder:text-on-surface-variant/50 focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary transition-all shadow-sm"
+                  className="w-[58%] bg-surface border border-outline-variant rounded-lg px-3 py-2 text-xs text-on-surface placeholder:text-on-surface-variant/50 focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary transition-all shadow-sm"
                   disabled={!selectedText || isTranslating}
                 />
               </div>

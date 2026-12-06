@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
-import { GoogleGenAI } from "@google/genai";
+import { GoogleGenAI, ThinkingLevel } from "@google/genai";
 import { auth } from "@/auth";
 import { z } from "zod";
+import { AI_MODEL_IDS, AiModelId, DEFAULT_AI_MODEL } from "@/lib/constants";
 
 const apiKey = process.env.GEMINI_API_KEY;
 
@@ -9,8 +10,22 @@ const TranslateBodySchema = z.object({
   text: z.string().trim().min(1),
   mode: z.enum(["translate", "summary"]).optional().default("translate"),
   customPrompt: z.string().optional().default(""),
-  model: z.string().optional().default("gemini-flash-latest"),
+  model: z.enum(AI_MODEL_IDS).optional().default(DEFAULT_AI_MODEL),
 });
+
+function getThinkingLevel(model: AiModelId, mode: "translate" | "summary"): ThinkingLevel | undefined {
+  if (mode !== "translate") return undefined;
+  switch (model) {
+    case "gemini-3.5-flash-lite":
+      return ThinkingLevel.MINIMAL;
+    case "gemini-3.8-flash":
+    case "gemini-4-hydrogen":
+      return ThinkingLevel.LOW;
+    case "gemini-4-neon":
+    default:
+      return undefined;
+  }
+}
 
 export async function POST(request: NextRequest) {
   try {
@@ -52,10 +67,12 @@ export async function POST(request: NextRequest) {
       prompt += `\n\n[추가 요청사항(사용자 지시)]\n${customPrompt.trim()}\n(위 요청사항을 최우선으로 반영하여 결과물만 깔끔하게 출력해 주세요.)`;
     }
 
-    // 클라이언트에서 선택한 모델 사용 (기본값 fallback)
+    // 클라이언트에서 선택한 모델 사용 (화이트리스트 검증됨) 및 번역 모드 경량 추론 적용
+    const thinkingLevel = getThinkingLevel(model, mode);
     const stream = await ai.models.generateContentStream({
-      model: model || "gemini-flash-latest",
+      model,
       contents: prompt,
+      ...(thinkingLevel ? { config: { thinkingConfig: { thinkingLevel } } } : {}),
     });
 
     const encoder = new TextEncoder();

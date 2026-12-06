@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
+import { AiModelId, DEFAULT_AI_MODEL, DEFAULT_CUSTOM_PROMPT, isValidAiModel } from '@/lib/constants';
 
 interface StoreState {
   selectedFileId: string | null;
@@ -40,6 +41,12 @@ interface StoreState {
   actionIntent: "translate" | "summary" | "memo" | null;
   setActionIntent: (intent: "translate" | "summary" | "memo" | null) => void;
   clearActionIntent: () => void;
+
+  // AI 번역 모델 및 커스텀 프롬프트
+  selectedModel: AiModelId;
+  setSelectedModel: (model: AiModelId) => void;
+  customPrompt: string;
+  setCustomPrompt: (prompt: string) => void;
 }
 
 export const useStore = create<StoreState>()(
@@ -76,6 +83,11 @@ export const useStore = create<StoreState>()(
   actionIntent: null,
   setActionIntent: (intent) => set({ actionIntent: intent }),
   clearActionIntent: () => set({ actionIntent: null }),
+
+  selectedModel: DEFAULT_AI_MODEL,
+  setSelectedModel: (model) => set({ selectedModel: isValidAiModel(model) ? model : DEFAULT_AI_MODEL }),
+  customPrompt: DEFAULT_CUSTOM_PROMPT,
+  setCustomPrompt: (prompt) => set({ customPrompt: prompt }),
     }),
     {
       name: 'simple-reader-storage',
@@ -84,8 +96,19 @@ export const useStore = create<StoreState>()(
         selectedFileId: state.selectedFileId,
         selectedFileName: state.selectedFileName,
         selectedFileSize: state.selectedFileSize,
-        viewMode: state.viewMode
+        viewMode: state.viewMode,
+        selectedModel: state.selectedModel,
+        customPrompt: state.customPrompt,
       }),
+      merge: (persistedState, currentState) => {
+        const persisted = persistedState as Partial<StoreState> | undefined;
+        return {
+          ...currentState,
+          ...persisted,
+          selectedModel: isValidAiModel(persisted?.selectedModel) ? persisted.selectedModel : DEFAULT_AI_MODEL,
+          customPrompt: typeof persisted?.customPrompt === 'string' ? persisted.customPrompt : currentState.customPrompt,
+        };
+      },
     }
   )
 );

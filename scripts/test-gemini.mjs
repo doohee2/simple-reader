@@ -16,8 +16,8 @@ const ai = new GoogleGenAI({ apiKey });
 async function testGemini() {
   console.log("Gemini API 연결 테스트 중...");
   try {
-    // 최신 모델로 시도
-    const modelToTry = "gemini-2.0-flash"; 
+    // 최신 Stable 기본 모델로 시도
+    const modelToTry = "gemini-3.5-flash-lite"; 
     console.log(`\n${modelToTry} 모델로 시도합니다...`);
     
     const response = await ai.models.generateContent({
