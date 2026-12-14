@@ -19,7 +19,8 @@ export default function Header() {
   const [isSessionExpiredOpen, setIsSessionExpiredOpen] = useState(false);
   const isHandlingExpiryRef = useRef(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const { isOnline } = useNetworkStatus();
+  const { isOnline, isChecking, checkNetworkStatus } = useNetworkStatus();
+  const [isManualChecking, setIsManualChecking] = useState(false);
   const [isUpdating, setIsUpdating] = useState(false);
   const [imgError, setImgError] = useState(false);
 
@@ -107,6 +108,19 @@ export default function Header() {
     }
   };
 
+  const handleManualNetworkCheck = async () => {
+    if (isManualChecking || isChecking) return;
+    setIsManualChecking(true);
+    try {
+      await Promise.all([
+        checkNetworkStatus({ force: true }),
+        new Promise((resolve) => setTimeout(resolve, 300)),
+      ]);
+    } finally {
+      setIsManualChecking(false);
+    }
+  };
+
   const iconButtonClass = "w-9 h-9 md:w-10 md:h-10 flex items-center justify-center text-on-surface-variant hover:text-primary transition-colors duration-200 rounded-full hover:bg-surface-variant flex-shrink-0";
   const iconClass = "material-symbols-outlined text-[22px] md:text-[24px]";
 
@@ -146,12 +160,21 @@ export default function Header() {
               </div>
             </>
           )}
-          {/* 오프라인 뱃지 */}
+          {/* 오프라인 뱃지 (탭 시 수동 네트워크 점검) */}
           {!isOnline && (
-            <div className="flex items-center gap-1 bg-error/15 text-error border border-error/30 px-2 py-1 rounded-full text-[11px] font-bold flex-shrink-0 animate-pulse">
-              <span className="material-symbols-outlined text-[14px]">cloud_off</span>
-              <span className="hidden sm:inline">오프라인</span>
-            </div>
+            <button
+              type="button"
+              onClick={handleManualNetworkCheck}
+              disabled={isManualChecking}
+              title="탭하여 네트워크 연결 다시 확인"
+              aria-label="오프라인 상태. 탭하여 네트워크 연결 다시 확인"
+              className={`flex items-center gap-1 bg-error/15 text-error border border-error/30 px-2 py-1 rounded-full text-[11px] font-bold flex-shrink-0 cursor-pointer hover:bg-error/25 active:scale-95 transition-all disabled:cursor-wait ${isManualChecking ? '' : 'animate-pulse'}`}
+            >
+              <span className={`material-symbols-outlined text-[14px] ${isManualChecking ? 'animate-spin' : ''}`}>
+                {isManualChecking ? 'sync' : 'cloud_off'}
+              </span>
+              <span className="hidden sm:inline">{isManualChecking ? '확인 중...' : '오프라인'}</span>
+            </button>
           )}
         </div>
 

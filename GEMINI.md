@@ -120,7 +120,7 @@ simple-reader/
 ├── hooks/
 │   ├── usePdfFile.ts                  # Dexie 캐시 1순위 확인 및 Direct/Proxy 2단계 드라이브 다운로드 관리 훅
 │   ├── useMetadataSync.ts             # 로컬 Dexie와 Supabase(서버 프록시 경유) 간 하이브리드 동기화 훅
-│   └── useNetworkStatus.ts            # 15초 주기 능동 핑(/manifest.json) 기반 초정밀 온/오프라인 감지 훅
+│   └── useNetworkStatus.ts            # 동적 주기(온라인 15초/오프라인 5초) 능동 핑 및 수동 점검 기반 온/오프라인 감지 훅
 ├── store/
 │   └── useStore.ts                    # Zustand 전역 상태 및 localStorage 자동 영속화(persist) 설정
 ├── lib/
@@ -257,9 +257,9 @@ simple-reader/
    - **HTML 문서**: `StaleWhileRevalidate` (캐시 앱 셸 즉시 반환 후 백그라운드 갱신).
    - **Next.js RSC 데이터**: `StaleWhileRevalidate` (오프라인 페이지 전환 보장).
    - **API 라우트** (`/api/*`): `NetworkFirst` (5초 타임아웃, 오프라인 시 로컬 폴백).
-2. **초정밀 능동 회선 판독기 (`useNetworkStatus.ts`)**:
-   - `navigator.onLine`의 가짜 온라인 신호에 속지 않도록, 15초 주기 및 윈도우 포커스 시 `/manifest.json?_t=...`로 `HEAD` 요청(1.2초 타임아웃)을 날려 실제 통신 가능 여부를 검증합니다.
-   - 오프라인 판정 시 React Query 재시도를 즉각 차단하여 무한 로딩을 방지하고 헤더에 빨간색 오프라인 펄스 배지를 띄웁니다.
+2. **초정밀 능동 회선 판독기 (`useNetworkStatus.ts`, `Header.tsx`)**:
+   - `navigator.onLine`의 가짜 온라인 신호에 속지 않도록, 화면 활성화 시 **온라인 15초 / 오프라인 5초 동적 주기** 및 `online`·`focus` 이벤트마다 `/manifest.json?_t=...`로 `HEAD` 요청(1.2초 타임아웃)을 날려 실제 통신 가능 여부를 검증합니다.
+   - 오프라인 판정 시 React Query 재시도를 즉각 차단하여 무한 로딩을 방지하고 헤더에 빨간색 `cloud_off` 오프라인 펄스 배지 버튼을 띄우며, 해당 배지를 탭하면 `force: true`로 즉시 수동 재점검을 수행합니다.
 3. **캐시 삭제(Cache Purging) 정책 분리**:
    - **시스템 세션 만료 시**: 오프라인 독서 데이터 및 PWA 앱 셸 보호를 위해 `window.caches`를 절대 삭제하지 않습니다.
    - **사용자 수동 로그아웃 시**: 공용 PC 환경에서의 개인정보 보호를 위해 사용자가 직접 헤더의 로그아웃 버튼을 클릭했을 때만 `window.caches.keys()`를 순회하여 서비스 워커 캐시를 완전히 삭제합니다.
