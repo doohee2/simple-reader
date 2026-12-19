@@ -224,9 +224,9 @@ simple-reader/
 
 ### **B. 하이브리드 서버 프록시 동기화 엔진 (`useMetadataSync.ts` & `/api/metadata/sync`)**
 1. **서버 API 프록시 전환 배경 (다중 앱 보안 격리)**:
-   - 하나의 Supabase 인스턴스를 여러 애플리케이션이 공유하는 환경에서 브라우저에 `NEXT_PUBLIC_SUPABASE_ANON_KEY`를 노출하면 잠재적 보안 위험이 발생할 수 있습니다.
+   - 하나의 Supabase 인스턴스를 여러 애플리케이션이 공유하는 환경에서 브라우저에 Supabase 접속 키를 노출하면 잠재적 보안 위험이 발생할 수 있습니다.
    - 이를 원천 차단하기 위해 브라우저에서 Supabase SDK를 완전히 제거하고, 모든 요청이 Next.js 서버 라우트(`/api/metadata/sync`)를 경유하도록 개편했습니다.
-   - `lib/supabase.ts`에 `import "server-only"`를 적용하여 클라이언트 번들에 DB 코드가 섞이는 것을 빌드 타임에 차단합니다.
+   - `lib/supabase.ts`에 `import "server-only"`를 적용하여 클라이언트 번들에 DB 코드가 섞이는 것을 빌드 타임에 차단하며, 서버 전용 `SUPABASE_SECRET_KEY`(`sb_secret_...`)와 `{ auth: { persistSession: false, autoRefreshToken: false } }` 옵션으로 지연 초기화 싱글톤(`getSupabaseClient()`)을 생성합니다 (필수 환경변수 누락 시 폴백 없이 즉시 에러 throw).
 2. **서버 세션 강제 인가 (Session Overriding)**:
    - 클라이언트가 변조된 `user_id`를 담아 API로 보내더라도, 백엔드 API 라우트에서 `auth()`를 통해 세션 쿠키를 검증하고 진짜 구글 계정 식별자(`userId`)로 데이터를 강제 덮어씌워 타인의 데이터를 조작하거나 조회하는 공격을 원천 차단합니다.
 3. **이메일 기반 사용자 식별자 단일화**:
@@ -268,7 +268,7 @@ simple-reader/
 
 ### **E. 보안 하드닝 (Zero-Leak & Security Hardening)**
 1. **환경변수 격리 (Zero-Leak)**:
-   - `GEMINI_API_KEY`, `GOOGLE_CLIENT_SECRET`, `NEXTAUTH_SECRET`, `SUPABASE_URL`, `SUPABASE_ANON_KEY` 등 모든 기밀 키에서 `NEXT_PUBLIC_` 접두사를 완전히 제거하여 브라우저 자바스크립트 번들에 포함되지 않도록 보장합니다.
+   - `GEMINI_API_KEY`, `GOOGLE_CLIENT_SECRET`, `NEXTAUTH_SECRET`, `SUPABASE_URL`, `SUPABASE_SECRET_KEY` 등 모든 기밀 키에서 `NEXT_PUBLIC_` 접두사를 완전히 제거하여 브라우저 자바스크립트 번들에 포함되지 않도록 보장합니다.
 2. **입력 검증, 모델 화이트리스트 및 에러 메시지 위생화**:
    - 모든 API 요청은 `zod` 스키마를 통해 검증하며(`/api/translate`는 허용된 Gemini 모델 화이트리스트 `AI_MODEL_IDS`만 통과), 외부 통신 오류 시 상세 스택 트레이스는 서버 콘솔에만 남기고 클라이언트에는 `"요청을 처리할 수 없습니다."` 또는 표준 에러 포맷으로 위생화하여 반환합니다.
 3. **Vercel 6대 강력 HTTP 보안 헤더 (`next.config.ts`)**:
@@ -299,11 +299,11 @@ GEMINI_API_KEY=AIzaSyYourGeminiApiKeyHere
 
 # Supabase 백엔드 전용 자격 증명 (NEXT_PUBLIC_ 접두사 없음, 서버 API 프록시 전용)
 SUPABASE_URL=https://your-project.supabase.co
-SUPABASE_ANON_KEY=your-supabase-anon-key
+SUPABASE_SECRET_KEY=sb_secret_your-supabase-secret-key
 ```
 
 > [!IMPORTANT]
-> **Vercel 배포 시 주의사항**: `SUPABASE_URL` 및 `SUPABASE_ANON_KEY`는 브라우저가 아닌 Vercel Serverless Function에서만 사용되므로 환경변수 이름에 `NEXT_PUBLIC_`을 붙이지 않아야 완벽한 정보 은닉이 유지됩니다.
+> **Vercel 배포 시 주의사항**: `SUPABASE_URL` 및 `SUPABASE_SECRET_KEY` 2개만 서버 전용(Vercel Serverless Function) 환경변수로 등록하며, `NEXT_PUBLIC_` 접두사를 붙이지 않아야 완벽한 정보 은닉이 유지됩니다.
 
 ---
 

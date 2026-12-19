@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/auth";
-import { supabase } from "@/lib/supabase";
+import { getSupabaseClient } from "@/lib/supabase";
 
 // Supabase 조회 (Pull)
 export async function GET(request: NextRequest) {
@@ -18,6 +18,7 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: "fileId is required" }, { status: 400 });
     }
 
+    const supabase = getSupabaseClient();
     const { data, error } = await supabase
       .from("pdf_metadata")
       .select("*")
@@ -45,6 +46,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
+    const supabase = getSupabaseClient();
     const body = await request.json();
     const { upsertItems, deleteOldBefore } = body;
 
@@ -101,6 +103,7 @@ export async function DELETE(request: NextRequest) {
     const { searchParams } = new URL(request.url);
     const fileId = searchParams.get("fileId");
 
+    const supabase = getSupabaseClient();
     let query = supabase.from("pdf_metadata").delete().eq("user_id", userId);
     
     if (fileId) {
