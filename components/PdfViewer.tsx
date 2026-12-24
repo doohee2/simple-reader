@@ -15,6 +15,7 @@ import DownloadProgressModal from "./DownloadProgressModal";
 import { EMPTY_STATE_MESSAGE } from "@/lib/constants";
 
 const INITIAL_DEBUG_INFO = { event: "", scale: 0, posX: 0, posY: 0, anchorX: 0, anchorY: 0, msg: "", mediaBox: [] as number[], cropBox: [] as number[] };
+const DEFAULT_PINCH_SPIKE_THRESHOLD = 50;
 
 const LazyPage = React.memo(({ 
   pageNumber, 
@@ -147,7 +148,7 @@ export default function PdfViewer() {
   
   const pdfWrapperRef = useRef<HTMLDivElement>(null);
   const [isQuickZoomed, setIsQuickZoomed] = useState(false);
-  const [pinchSpikeThreshold, setPinchSpikeThreshold] = useState<number>(50);
+  const [pinchSpikeThreshold, setPinchSpikeThreshold] = useState<number>(DEFAULT_PINCH_SPIKE_THRESHOLD);
   const [showThresholdModal, setShowThresholdModal] = useState(false);
   const [isDebugMode, setIsDebugMode] = useState(false);
   const [debugInfo, setDebugInfo] = useState(INITIAL_DEBUG_INFO);
@@ -374,7 +375,10 @@ export default function PdfViewer() {
 
     // capture: true prevents react-zoom-pan-pinch from handling it first
     window.addEventListener('wheel', handleWheel, { passive: false, capture: true });
-    return () => window.removeEventListener('wheel', handleWheel);
+    return () => {
+      if (wheelTimeout) clearTimeout(wheelTimeout);
+      window.removeEventListener('wheel', handleWheel, { capture: true });
+    };
   }, [applyZoomWithAnchor]);
 
   useEffect(() => {
@@ -414,7 +418,7 @@ export default function PdfViewer() {
     if (selectedFileId) {
       try {
         const localData = await db.pdfMetadata.where("fileId").equals(selectedFileId).toArray();
-        const bookmarks = localData.filter(m => m.type === "bookmark");
+        const bookmarks = localData.filter(m => m.type === "bookmark" && !m.deletedAt);
         if (bookmarks.length > 0) {
           bookmarks.sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime());
           const latestBookmarkPage = bookmarks[0].page;
@@ -1098,7 +1102,7 @@ export default function PdfViewer() {
             <div className="bg-surface-container rounded-xl p-6 w-80 shadow-xl border border-outline-variant">
               <h3 className="text-ui-title-md text-on-surface mb-2">핀치 줌 보정 수치</h3>
               <p className="text-ui-body-sm text-on-surface-variant mb-4">
-                값이 작을수록 줌이 튀는 현상에 민감하게 반응하여 무시합니다. (기본값: 10%)
+                값이 작을수록 줌이 튀는 현상에 민감하게 반응하여 무시합니다. (기본값: {DEFAULT_PINCH_SPIKE_THRESHOLD}%)
               </p>
               <div className="flex items-center gap-3 mb-6">
                 <input 
@@ -1124,7 +1128,7 @@ export default function PdfViewer() {
 
               <div className="flex justify-end gap-2">
                 <button 
-                  onClick={() => setPinchSpikeThreshold(10)}
+                  onClick={() => setPinchSpikeThreshold(DEFAULT_PINCH_SPIKE_THRESHOLD)}
                   className="px-4 py-2 text-ui-label-md text-on-surface-variant hover:bg-surface-variant rounded-lg transition-colors"
                 >
                   초기화
