@@ -49,7 +49,7 @@ flowchart TD
 
 ### **핵심 데이터 흐름 요약**
 1. **PDF 2단계 하이브리드 다운로드(Direct-First, Proxy-Fallback) 및 로컬 캐싱**:
-   - `DrivePickerModal`에서 파일을 선택하면, Vercel 서버 대역폭 절약과 속도 극대화를 위해 **1순위로 브라우저가 Google Drive API에서 직접(Direct) 스트리밍 다운로드**를 수행하며 실시간 진행률(`DownloadProgressModal`)을 표시합니다.
+   - `DrivePickerModal`에서 로컬 캐시에 없는 파일을 선택하면 먼저 `DownloadProgressModal`의 확인 단계(`confirm`)를 거친 뒤, Vercel 서버 대역폭 절약과 속도 극대화를 위해 **1순위로 브라우저가 Google Drive API에서 직접(Direct) 스트리밍 다운로드**를 수행하며 실시간 진행률(`%`, `MB`)을 표시합니다.
    - 만약 CORS 정책이나 사내 보안망 제약으로 직접 다운로드가 실패할 경우, 사용자 확인(`proxy_confirm`)을 거쳐 **2순위인 백엔드 프록시(`/api/drive/download`)**로 안전하게 우회 다운로드합니다.
    - 받아온 `ArrayBuffer`는 브라우저의 `Dexie.js`(`pdfCache`)에 즉시 영구 저장되어, 재방문 시 네트워크 요청 없이 **0.1초 만에 로컬에서 즉각 렌더링**됩니다.
 2. **AI 실시간 번역·요약 및 히스토리**:
@@ -64,24 +64,24 @@ flowchart TD
 ## 3. 기술 스택 및 개발 프레임워크 (Tech Stack)
 
 ### **프론트엔드 (Frontend)**
-- **Framework**: Next.js 16.2 (App Router), React 19
+- **Framework**: Next.js 16.2 (App Router, `--webpack` 명시 빌드/개발), React 19
 - **Language**: TypeScript 5 (엄격한 타입 체크 및 무결성 보장)
-- **Styling**: Tailwind CSS v4 (CSS 변수 기반 다크/라이트 테마 디자인 토큰 시스템)
+- **Styling**: Tailwind CSS v4 (CSS 변수 기반 다크/라이트 테마 디자인 토큰 시스템, `app/layout.tsx` 인라인 스크립트로 다크 테마 FOUC 방지)
 - **State Management**: Zustand (`persist` 미들웨어를 통해 마지막 열람 파일, 보기 모드, 테마, 선택된 AI 모델 및 커스텀 프롬프트를 `localStorage`에 영속화)
-- **Data Fetching & Offline Control**: `@tanstack/react-query` (오프라인 시 불필요한 재시도 즉시 차단 및 온라인 복구 시 자동 리페치)
+- **Data Fetching & Offline Control**: `@tanstack/react-query` (오프라인 시 불필요한 재시도 0초 컷 차단, 온라인 최대 2회 재시도 및 재연결/포커스 자동 리페치), `SessionProvider refetchWhenOffline={false}`
 - **Icons & Typography**: `lucide-react`, Google Material Symbols Outlined, Inter, Merriweather
-- **UI Panels & Layout**: `react-resizable-panels` (데스크탑 좌우 너비 조절), 자체 개발 `MobileBottomSheet` (모바일 상하 제어)
+- **UI Panels & Layout**: `react-resizable-panels` (데스크탑 좌우 너비 조절), 자체 개발 `MobileBottomSheet` (모바일 자유 높이 드래그 및 비율 `localStorage` 영속화)
 - **PDF Rendering & Interaction**:
-  - `react-pdf` (v9.1.0) & `pdfjs-dist` (v3.11.174) — SSR 충돌 방지 및 Next.js 웹팩 컴파일러 호환성 최적화
+  - `react-pdf` (v9.1.0) & `pdfjs-dist` (v3.11.174, `unpkg.com` CDN 워커 로딩) — SSR 충돌 방지 및 Next.js 웹팩 컴파일러 호환성 최적화
   - `react-zoom-pan-pinch` — 모바일 터치 및 핀치 줌을 위한 베이스 라이브러리 (13대 자체 안정화 패치 탑재)
 - **Client Database**: `Dexie.js` & `dexie-react-hooks` (`useLiveQuery` 기반 리액티브 로컬 캐시 관리)
-- **PWA**: `@serwist/next` & `serwist` (고성능 서비스 워커, 오프라인 런타임 캐싱, 앱 매니페스트)
+- **PWA**: `@serwist/next` & `serwist` (고성능 서비스 워커, 오프라인 런타임 캐싱, 앱 매니페스트; `NODE_ENV !== "development"` 프로덕션 빌드 시 활성화)
 
 ### **백엔드 및 서버리스 API (Backend & API)**
 - **Authentication**: NextAuth.js v5 Beta (Google OAuth 2.0, `drive.readonly` 스코프 적용)
 - **AI Integration**: `@google/genai` (Google Gemini `3.5 Flash-Lite` / `3.8 Flash` / `4 Hydrogen` / `4 Neon` 모델 화이트리스트 지원, `thinkingConfig` 번역 경량 추론, 실시간 Chunk Streaming 출력)
 - **Cloud Database**: `Supabase JS Client` (PostgreSQL 기반, `server-only` 패키지로 백엔드 API 라우트 내에서만 엄격히 구동)
-- **Validation**: `zod` (API 엔드포인트 요청 파라미터 및 본문 엄격 검증)
+- **Validation**: `zod` (전체 API 엔드포인트 요청 파라미터 및 본문 엄격 검증)
 - **Network Resilience**: 자체 구현 `fetchWithSessionRetry` (401 토큰 만료 감지 시 세션 자동 갱신 및 투명 재시도)
 
 ### **테스트 및 빌드 도구 (Testing & Tooling)**
@@ -95,31 +95,31 @@ flowchart TD
 ```text
 simple-reader/
 ├── app/
-│   ├── layout.tsx                     # 전역 레이아웃. PWA Manifest, Apple Web App 메타데이터, 폰트, Provider 세팅
+│   ├── layout.tsx                     # 전역 레이아웃. PWA Manifest, Apple Web App 메타데이터, 테마 FOUC 방지 스크립트, 폰트, Provider 세팅
 │   ├── sw.ts                          # Serwist 서비스 워커. 5대 런타임 캐싱 전략 및 오프라인 핸들러 정의
 │   ├── page.tsx                       # 메인 진입점. Header 및 Workspace 렌더링
 │   ├── globals.css                    # Tailwind CSS v4 지시어 및 다크/라이트 테마 토큰 정의
 │   └── api/                           # 백엔드 API 라우트 (Node.js Serverless)
 │       ├── auth/[...nextauth]/route.ts# NextAuth v5 구글 로그인 및 토큰 갱신 엔드포인트
-│       ├── drive/list/route.ts        # 구글 드라이브 내 PDF 파일/폴더 목록 조회 (자체 브라우징)
-│       ├── drive/download/route.ts    # 구글 드라이브 파일 바이너리(ArrayBuffer) 우회 다운로드 프록시
-│       ├── metadata/sync/route.ts     # Supabase 메타데이터 동기화 프록시 (GET/POST/DELETE)
-│       └── translate/route.ts         # 제미나이 AI 번역/요약 스트리밍 엔드포인트 (모델/커스텀 프롬프트 지원)
+│       ├── drive/list/route.ts        # 구글 드라이브 내 PDF 파일/폴더 목록 조회 (자체 브라우징, Zod 검증)
+│       ├── drive/download/route.ts    # 구글 드라이브 파일 바이너리(ArrayBuffer) 우회 다운로드 프록시 (Zod 검증)
+│       ├── metadata/sync/route.ts     # Supabase 메타데이터 동기화 프록시 (GET/POST/DELETE, Zod 검증·화이트리스트 업서트·에러 위생화)
+│       └── translate/route.ts         # 제미나이 AI 번역/요약 스트리밍 엔드포인트 (모델 화이트리스트/커스텀 프롬프트 지원)
 ├── components/
-│   ├── Providers.tsx                  # NextAuth SessionProvider 및 React Query QueryClientProvider 래퍼
+│   ├── Providers.tsx                  # NextAuth SessionProvider(refetchWhenOffline=false) 및 React Query QueryClientProvider 래퍼
 │   ├── Header.tsx                     # 상단 헤더. 로고 버튼(앱 정보 모달), 파일명(도서 정보 모달), 오프라인 배지, 테마, 로그인
 │   ├── Workspace.tsx                  # 메인 작업 영역. 데스크탑(좌우 분할) / 모바일(상하 시트) 레이아웃
-│   ├── PdfViewer.tsx                  # 줌/스크롤 13대 엔진 적용 PDF 뷰어, 텍스트 드래그 플로팅 툴팁
+│   ├── PdfViewer.tsx                  # 줌/스크롤 13대 엔진 적용 PDF 뷰어, LazyPage, 가장자리 탭/퀵 줌, 텍스트 드래그 플로팅 툴팁
 │   ├── AiAssistantPanel.tsx           # AI 번역/요약(모델 선택·프롬프트), 번역 히스토리, 메모·책갈피 관리 및 휴지통
 │   ├── DrivePickerModal.tsx           # 구글 드라이브 탐색기 모달 (폴더 서재 핀 고정 기능 포함)
 │   ├── StorageManagerModal.tsx        # 로컬 저장소 관리자 UI ('내 서재', 캐시/메타데이터 통계 확인 및 삭제)
 │   ├── BookInfoModal.tsx              # 현재 열린 PDF 도서 정보(파일명, 용량, 활성 메모/책갈피 개수) 확인 모달
-│   ├── DownloadProgressModal.tsx      # 구글 드라이브 파일 다운로드 진행률(%) 표시 및 프록시 우회 확인 모달
-│   ├── MobileBottomSheet.tsx          # 모바일 전용 하단 드래그블 시트 (AI 패널 및 메모 연동)
+│   ├── DownloadProgressModal.tsx      # 구글 드라이브 파일 다운로드 확인(confirm)/진행률(%) 표시 및 프록시 우회 확인 모달
+│   ├── MobileBottomSheet.tsx          # 모바일 전용 하단 드래그블 시트 (자유 높이 비율 저장, AI 패널 및 메모 연동)
 │   └── BottomNavBar.tsx               # 모바일 환경 전용 하단 고정 네비게이션 툴바
 ├── hooks/
 │   ├── usePdfFile.ts                  # Dexie 캐시 1순위 확인 및 Direct/Proxy 2단계 드라이브 다운로드 관리 훅
-│   ├── useMetadataSync.ts             # 로컬 Dexie와 Supabase(서버 프록시 경유) 간 하이브리드 동기화 훅
+│   ├── useMetadataSync.ts             # 로컬 Dexie와 Supabase(서버 프록시 경유) 간 하이브리드 양방향 동기화 훅 (10분 주기 폴링)
 │   └── useNetworkStatus.ts            # 동적 주기(온라인 15초/오프라인 5초) 능동 핑 및 수동 점검 기반 온/오프라인 감지 훅
 ├── store/
 │   └── useStore.ts                    # Zustand 전역 상태 및 localStorage 자동 영속화(persist) 설정
@@ -127,12 +127,22 @@ simple-reader/
 │   ├── db.ts                          # Dexie.js 스키마 정의 (pdfCache, pdfMetadata, aiHistory 테이블 및 통계 유틸)
 │   ├── fetchWithSessionRetry.ts       # 401 Unauthorized 감지 시 세션 자동 리프레시 및 투명 1회 재시도 헬퍼
 │   ├── supabase.ts                    # Supabase 클라이언트 ('server-only' 격리, 안전한 서버 전용 DB 클라이언트)
-│   └── constants.ts                   # 앱 버전 정보, 안내 문구 등 UI 공용 상수 관리
+│   └── constants.ts                   # 앱 버전·안내 문구 및 Gemini AI 모델 목록·화이트리스트(`AI_MODELS`, `AI_MODEL_IDS`, `isValidAiModel`) 공용 상수
+├── public/
+│   ├── manifest.json                  # PWA 앱 매니페스트
+│   └── icons/                         # 192x192 / 512x512 PWA 앱 아이콘
+├── scripts/
+│   ├── resize-icons.js                # sharp 기반 PWA 아이콘 리사이징 스크립트
+│   ├── test-gemini.mjs                # Gemini API 연결 및 기본 모델 호출 테스트 스크립트
+│   └── list-models.mjs                # 사용 가능한 Gemini 모델 목록 조회 유틸리티
 ├── types/
-│   └── next-auth.d.ts                 # NextAuth 세션 및 JWT 커스텀 타입 확장 정의
-├── __tests__/                         # 컴포넌트, 훅, 스토어 단위/통합 테스트 스위트 (Jest)
+│   └── next-auth.d.ts                 # NextAuth 세션 커스텀 타입 확장 정의
+├── __tests__/                         # API, 컴포넌트, 훅, 라이브러리, 스토어 단위/통합 테스트 스위트 (Jest)
 ├── auth.ts                            # NextAuth v5 환경설정. 구글 OAuth 자격증명 및 리프레시 토큰 로직
-└── next.config.ts                     # Serwist PWA 플러그인 연동 및 6대 강력 HTTP 보안 헤더 설정
+├── next.config.ts                     # Serwist PWA 플러그인 연동, webpack alias 및 6대 강력 HTTP 보안 헤더 설정
+├── jest.config.ts / jest.setup.ts     # Jest 테스트 러너 및 JSDOM/Web API 폴리필 설정
+├── eslint.config.mjs                  # ESLint Flat Config (Next.js Core Web Vitals + TypeScript)
+└── AGENTS.md / CLAUDE.md              # AI 코딩 에이전트용 프로젝트 규칙 문서
 ```
 
 ---
@@ -143,16 +153,19 @@ simple-reader/
 - **OAuth 2.0 기반 안전한 인증**: Google Drive `drive.readonly` 스코프를 통해 사용자의 드라이브 파일 읽기 권한만 안전하게 획득합니다.
 - **사내 보안망 우회 자체 탐색기**: 구글 기본 Picker의 Iframe 차단 이슈를 원천 해결하기 위해 Drive REST API(`v3`)를 직접 조회하는 커스텀 UI를 구축했습니다.
 - **'내 서재' 폴더 핀(Pin) 고정**: PDF가 모여있는 특정 폴더로 이동한 후 상단의 핀(`[📌]`) 버튼을 누르면 해당 폴더가 기본 서재로 저장되어 다음 접속 시 해당 폴더로 자동 진입합니다.
-- **Direct-First / Proxy-Fallback 다운로드**: 파일 선택 시 실시간 진행률 바(`%`, `MB`)를 보여주며 브라우저 직접 다운로드를 우선 시도하고, CORS나 네트워크 제약으로 실패할 경우에만 사용자의 동의를 거쳐 Vercel 프록시 서버(`/api/drive/download`)로 우회 다운로드합니다.
+- **Direct-First / Proxy-Fallback 다운로드**: 로컬 캐시에 없는 파일 선택 시 확인 모달(`confirm`)을 거친 뒤 실시간 진행률 바(`%`, `MB`)를 보여주며 브라우저 직접 다운로드를 우선 시도하고, CORS나 네트워크 제약으로 실패할 경우에만 사용자의 동의를 거쳐 Vercel 프록시 서버(`/api/drive/download`)로 우회 다운로드합니다.
 
-### 2. 비로그인 및 오프라인 로컬 PDF 직접 열람 (`local-*` 모드)
-- **네이티브 파일 선택기 연동**: 로그아웃 상태이거나 오프라인 환경인 경우 브라우저 파일 선택기(`<input type="file">`)를 호출하여 기기에 저장된 PDF를 즉시 로컬 캐시(`Dexie.js`)로 복사해 열람할 수 있습니다.
+### 2. 비로그인 로컬 PDF 직접 열람 (`local-*` 모드)
+- **네이티브 파일 선택기 연동**: 비로그인(로그아웃) 상태에서 헤더의 `로컬 파일 열기` 버튼을 클릭하면 브라우저 파일 선택기(`<input type="file">`)를 호출하여 기기에 저장된 PDF를 즉시 로컬 캐시(`Dexie.js`)로 복사해 열람할 수 있습니다.
 - **클라우드 동기화 원천 격리**: 기기에서 직접 연 파일은 `local-[UUID]` 형식의 고유 ID가 부여되며, 이후 사용자가 구글 로그인을 하더라도 백그라운드 동기화 봇(`manualSync`)이 의도적으로 건너뛰어(Bypass) 개인 문서의 외부 유출을 원천 방지합니다.
 
 ### 3. 고성능 PDF 뷰어, 자동 이어읽기 및 도서 정보 (`PdfViewer`, `BookInfoModal`)
-- **다양한 보기 모드 및 상태 유지**: 단일 페이지 보기 및 세로 스크롤 연속 보기(Continuous Mode)를 지원하며, 마지막으로 읽던 파일과 보기 모드가 `localStorage`에 기억되어 재접속 시 즉시 이어 읽을 수 있습니다.
-- **멀티 디바이스 줌 인터랙션**: PC 마우스 휠(`Ctrl+Wheel`), 더블클릭, 모바일 두 손가락 핀치 줌(Pinch-to-zoom)을 모두 지원하며 지연 렌더링 스무딩을 통해 렉 없는 60fps 줌을 보장합니다.
-- **텍스트 캡처 플로팅 툴팁**: PDF 문장을 드래그하면 선택 영역 상단에 플로팅 툴바가 즉시 표시되어 클릭 한 번으로 `한국어로 번역`, `요약`, `메모 추가`를 실행할 수 있습니다.
+- **다양한 보기 모드 및 자동 이어읽기**: 단일 페이지 보기 및 세로 스크롤 연속 보기(Continuous Mode, `LazyPage`의 `IntersectionObserver` 기반 지연 렌더링 및 현재 페이지 자동 추적)를 지원합니다. 마지막으로 읽던 파일과 보기 모드는 `localStorage`에 유지되며, 문서를 열면 삭제되지 않은(`!deletedAt`) 가장 최근 책갈피 페이지로 자동 이동합니다. 툴바의 페이지 번호를 클릭해 원하는 페이지로 직접 입력 점프할 수 있습니다.
+- **멀티 디바이스 줌·페이지 넘김 인터랙션**:
+  - PC 마우스 휠(`Ctrl+Wheel`), 더블클릭/더블탭 2배 퀵 줌 토글(최대 5.0배), 구간별 동적 줌 버튼 스텝(130% 미만 5% / 130~200% 10% / 200% 이상 20%), 모바일 두 손가락 핀치 줌을 모두 지원합니다.
+  - 단일 페이지 + 가로 맞춤(`fit`) 모드에서는 화면 좌측 20% 탭 시 이전 페이지, 우측 20% 탭 시 다음 페이지로 지연 없이 즉시 넘어갑니다.
+  - 툴바의 배율(`%`)을 클릭하면 핀치 줌 스파이크 보정 수치(1~50%, 기본값 50%) 조절 및 실시간 디버그 오버레이 토글 모달을 열 수 있습니다.
+- **텍스트 캡처 플로팅 툴팁**: PDF 문장을 드래그하면 선택 영역 상단에 플로팅 툴바가 즉시 표시되어 클릭 한 번으로 **`번역하기`**, **`메모 추가`**를 실행할 수 있습니다. (`요약`은 AI 패널 내부 버튼으로 실행)
 - **도서 정보 모달 (`BookInfoModal`)**: 상단 헤더에 표시된 현재 열람 중인 PDF 파일명을 클릭하면, 파일 전체 제목과 용량(MB), 현재 문서에 작성된 활성 메모 및 책갈피 개수를 요약해 보여줍니다.
 
 ### 4. 제미나이 AI 번역/요약, 모델·프롬프트 커스텀 및 히스토리 (`AiAssistantPanel`)
@@ -167,7 +180,7 @@ simple-reader/
   - '선택된 문장' 영역 좌측의 히스토리(`history`) 버튼을 눌러 과거 내역을 조회하고, 특정 항목을 클릭하면 당시의 원문과 AI 답변이 입력창에 즉시 복원됩니다.
 
 ### 5. 하이브리드 메모장, 책갈피 및 휴지통 복구 시스템
-- **초고속 로컬 반영, 정렬 및 페이지 점프**: 메모 작성 및 책갈피 추가 시 로컬 IndexedDB에 즉시 저장된 후 백그라운드에서 클라우드로 동기화됩니다. 목록은 **최신순 / 페이지순**으로 정렬할 수 있으며, 항목 클릭 시 해당 PDF 페이지로 즉시 이동합니다.
+- **초고속 로컬 반영, 양방향 병합, 정렬 및 페이지 점프**: 메모 작성 및 책갈피 추가 시 로컬 IndexedDB에 즉시 저장된 후 백그라운드에서 클라우드로 동기화되며, `updatedAt` 기준 Last-Write-Wins 전략으로 **10분(`600000ms`) 주기 자동 폴링** 및 수동 동기화를 지원합니다. 목록은 **최신순 / 페이지순**으로 정렬할 수 있으며, 항목 클릭 시 해당 PDF 페이지로 즉시 이동합니다.
 - **Soft Delete(논리적 삭제) 및 휴지통 모드**:
   - 메모/책갈피 삭제 시 데이터를 즉시 파괴하지 않고 `deleted_at` 타임스탬프를 부여합니다.
   - `메모·책갈피` 탭 상단의 휴지통(`delete`) 아이콘을 누르면 최근 삭제된 항목들만 모아볼 수 있는 휴지통 모드로 전환되며, 버튼 아이콘이 뒤로가기(`arrow_back`, "이전 목록으로 돌아가기")로 변경되어 현재 모드를 직관적으로 구별해 줍니다.
@@ -176,7 +189,7 @@ simple-reader/
 
 ### 6. 로컬 저장소 관리자 ('내 서재', `StorageManagerModal`)
 - **통합 서재 현황 시각화**: 기기에 바이너리가 캐시된 PDF(`드라이브 (캐시됨)`, `기기 파일 (오프라인 전용)`)뿐만 아니라, 캐시는 비워졌지만 클라우드/로컬에 메모·책갈피 기록이 남아있는 문서(`드라이브에만 있음`)까지 통합하여 용량(MB), 메모 수, 책갈피 수, 최종 열람일을 한눈에 보여줍니다.
-- **항목 클릭 즉시 열람 및 데이터 정리**: 목록의 책을 클릭하면 즉시 해당 책을 뷰어에서 열며, 개별 항목 삭제 또는 전체 삭제 시 로컬 PDF 캐시와 로컬/서버의 메타데이터를 깔끔하게 일괄 정리합니다.
+- **항목 클릭 즉시 열람 및 데이터 정리**: 목록의 책을 클릭하면 즉시 해당 책을 뷰어에서 열며, 개별 항목 삭제 또는 전체 삭제 시 로컬 PDF 캐시(`pdfCache`)와 로컬/서버의 메타데이터(`pdfMetadata`)를 일괄 정리합니다. (`aiHistory`는 별도 보관)
 
 ### 7. 앱 정보 모달 및 개인정보 보호 연동 (`Header`)
 - **헤더 로고 인터랙션**: 헤더 좌측의 `menu_book` 아이콘뿐만 아니라 `Simple Reader` 타이틀 텍스트 전체를 클릭하여 앱 정보 창을 팝업할 수 있습니다.
@@ -213,10 +226,10 @@ simple-reader/
 10. **OOM(메모리 초과) 크래시 방지 및 동적 배율 제한**:
     - 빠른 핀치 줌 반복 시 탭 강제 종료를 막기 위해 최대 배율을 5.0으로 안전하게 제한하고, `TransformWrapper`의 스케일 경계를 동적으로 하드 블록(Hard Block)합니다.
 11. **마우스 휠(Ctrl+Wheel) 줌 네이티브 가로채기 및 지연 렌더링**:
-    - 브라우저 네이티브 줌과의 충돌을 막기 위해 최상위 `window` 레벨에서 `wheel` 이벤트를 `capture: true`로 가로채 `preventDefault()`를 호출합니다.
+    - 브라우저 네이티브 줌과의 충돌을 막기 위해 최상위 `window` 레벨에서 `wheel` 이벤트를 `{ passive: false, capture: true }`로 가로채 `preventDefault()`를 호출하며, 언마운트 시 동일한 `{ capture: true }` 옵션으로 해제하고 대기 타이머를 정리합니다.
     - 휠을 돌리는 동안에는 가벼운 CSS `transform`만 60fps로 적용하고, 휠 조작이 끝난 후 150ms 뒤에 단 한 번만 고해상도 렌더링을 커밋합니다.
 12. **연속 보기 모드 페이지 간격 동적 연동**:
-    - CSS 변수 `--pdf-scale`을 주입하여 배율 변동에 비례하여 페이지 사이 여백이 자연스럽게 유지되도록 계산식(`calc(4px * var(--pdf-scale))`)을 적용했습니다.
+    - CSS 변수 `--pdf-scale`을 주입하여 배율 변동에 비례하여 페이지 사이 여백과 최소 높이가 자연스럽게 유지되도록 계산식(`marginBottom: calc(1px * var(--pdf-scale, 1))`, `minHeight: calc(600px * var(--pdf-scale, 1))`)을 적용했습니다.
 13. **줌 커밋 시 CSS Transition 충돌 방지**:
     - transform 초기화 시 브라우저 전환 효과가 개입하여 화면이 축소되었다가 커지는 깜빡임을 막기 위해, 초기화 전후 및 `flushSync` 직후에 `transition: none !important`를 강제 주입합니다.
 
@@ -227,7 +240,8 @@ simple-reader/
    - 하나의 Supabase 인스턴스를 여러 애플리케이션이 공유하는 환경에서 브라우저에 Supabase 접속 키를 노출하면 잠재적 보안 위험이 발생할 수 있습니다.
    - 이를 원천 차단하기 위해 브라우저에서 Supabase SDK를 완전히 제거하고, 모든 요청이 Next.js 서버 라우트(`/api/metadata/sync`)를 경유하도록 개편했습니다.
    - `lib/supabase.ts`에 `import "server-only"`를 적용하여 클라이언트 번들에 DB 코드가 섞이는 것을 빌드 타임에 차단하며, 서버 전용 `SUPABASE_SECRET_KEY`(`sb_secret_...`)와 `{ auth: { persistSession: false, autoRefreshToken: false } }` 옵션으로 지연 초기화 싱글톤(`getSupabaseClient()`)을 생성합니다 (필수 환경변수 누락 시 폴백 없이 즉시 에러 throw).
-2. **서버 세션 강제 인가 (Session Overriding)**:
+2. **서버 세션 강제 인가 및 입력 화이트리스트 (Session Overriding & Zod Validation)**:
+   - `GET`/`POST`/`DELETE` 요청 파라미터와 본문을 `zod` 스키마로 검증하고, 업서트 시 허용된 컬럼만 명시적으로 추출합니다.
    - 클라이언트가 변조된 `user_id`를 담아 API로 보내더라도, 백엔드 API 라우트에서 `auth()`를 통해 세션 쿠키를 검증하고 진짜 구글 계정 식별자(`userId`)로 데이터를 강제 덮어씌워 타인의 데이터를 조작하거나 조회하는 공격을 원천 차단합니다.
 3. **이메일 기반 사용자 식별자 단일화**:
    - 구글 OAuth 특성상 기기나 브라우저에 따라 `user.id(sub)`가 다르게 발급되는 현상을 방지하기 위해 변하지 않는 구글 계정의 `email`을 최우선 식별자로 통일했습니다.
@@ -252,7 +266,7 @@ simple-reader/
 
 ### **D. PWA 오프라인 우선(Offline-First) 설계 및 캐시 보안**
 1. **5대 정밀 서비스 워커 런타임 캐싱 전략 (`sw.ts`)**:
-   - **외부 리소스** (Google Fonts, OAuth 아바타): `StaleWhileRevalidate` (유효기간 30일).
+   - **외부 리소스** (Google Fonts, OAuth 아바타, `unpkg.com` PDF.js 워커·`cdn.jsdelivr.net` 등 외부 CDN): `StaleWhileRevalidate` (유효기간 30일, `statuses: [0, 200]`).
    - **내부 정적 자산** (`/_next/static/**`, 이미지/CSS): `CacheFirst` (유효기간 1년, 제로 레이턴시).
    - **HTML 문서**: `StaleWhileRevalidate` (캐시 앱 셸 즉시 반환 후 백그라운드 갱신).
    - **Next.js RSC 데이터**: `StaleWhileRevalidate` (오프라인 페이지 전환 보장).
@@ -268,9 +282,9 @@ simple-reader/
 
 ### **E. 보안 하드닝 (Zero-Leak & Security Hardening)**
 1. **환경변수 격리 (Zero-Leak)**:
-   - `GEMINI_API_KEY`, `GOOGLE_CLIENT_SECRET`, `NEXTAUTH_SECRET`, `SUPABASE_URL`, `SUPABASE_SECRET_KEY` 등 모든 기밀 키에서 `NEXT_PUBLIC_` 접두사를 완전히 제거하여 브라우저 자바스크립트 번들에 포함되지 않도록 보장합니다.
+   - `GEMINI_API_KEY`, `GOOGLE_CLIENT_SECRET`, `AUTH_SECRET`/`NEXTAUTH_SECRET`, `SUPABASE_URL`, `SUPABASE_SECRET_KEY` 등 모든 기밀 키에서 `NEXT_PUBLIC_` 접두사를 완전히 제거하여 브라우저 자바스크립트 번들에 포함되지 않도록 보장합니다.
 2. **입력 검증, 모델 화이트리스트 및 에러 메시지 위생화**:
-   - 모든 API 요청은 `zod` 스키마를 통해 검증하며(`/api/translate`는 허용된 Gemini 모델 화이트리스트 `AI_MODEL_IDS`만 통과), 외부 통신 오류 시 상세 스택 트레이스는 서버 콘솔에만 남기고 클라이언트에는 `"요청을 처리할 수 없습니다."` 또는 표준 에러 포맷으로 위생화하여 반환합니다.
+   - 모든 API 요청(`/api/drive/*`, `/api/translate`, `/api/metadata/sync`)은 `zod` 스키마를 통해 검증하며(`/api/translate`는 허용된 Gemini 모델 화이트리스트 `AI_MODEL_IDS`만 통과), 외부 통신 및 DB 오류 시 상세 스택 트레이스·원문 에러는 서버 콘솔에만 남기고 클라이언트에는 `"요청을 처리할 수 없습니다."`로 위생화하여 반환합니다.
 3. **Vercel 6대 강력 HTTP 보안 헤더 (`next.config.ts`)**:
    - `Content-Security-Policy` (CSP): 안전한 외부 폰트/CDN만 허용하고 비인가 스크립트 실행 차단
    - `Strict-Transport-Security` (HSTS): 2년간 HTTPS 접속 강제
@@ -290,9 +304,9 @@ simple-reader/
 GOOGLE_CLIENT_ID=your-google-client-id.apps.googleusercontent.com
 GOOGLE_CLIENT_SECRET=your-google-client-secret
 
-# NextAuth v5 설정
-NEXTAUTH_URL=http://localhost:3000   # 배포 시 실제 도메인 (예: https://simple-reader.vercel.app)
-NEXTAUTH_SECRET=your-random-secret-key-32-chars-minimum
+# NextAuth v5 설정 (AUTH_SECRET / AUTH_URL 표준, NEXTAUTH_* 하위 호환)
+AUTH_URL=http://localhost:3000       # 또는 NEXTAUTH_URL (배포 시 실제 도메인)
+AUTH_SECRET=your-random-secret-key-32-chars-minimum  # 또는 NEXTAUTH_SECRET
 
 # Google Gemini AI API 키 (Google AI Studio)
 GEMINI_API_KEY=AIzaSyYourGeminiApiKeyHere
@@ -317,7 +331,7 @@ SUPABASE_SECRET_KEY=sb_secret_your-supabase-secret-key
    - `드라이브 파일 열기`를 눌러 폴더를 탐색하고 핀(`[📌]`)을 클릭해 '내 서재'로 지정합니다.
    - PDF를 열람한 후 브라우저 새로고침을 수행했을 때, 다운로드 로딩 없이 IndexedDB(`SimpleReaderDB -> pdfCache`)에서 **0.1초 만에 즉각 렌더링**되는지 확인합니다.
 3. **텍스트 드래그 및 Gemini 실시간 스트리밍**:
-   - 본문 영어 텍스트를 마우스나 터치로 드래그하여 플로팅 툴팁의 `한국어로 번역`을 클릭합니다.
+   - 본문 영어 텍스트를 마우스나 터치로 드래그하여 플로팅 툴팁의 `번역하기`를 클릭합니다.
    - 우측 AI 패널에서 실시간으로 글자가 타이핑되듯 스트리밍 출력되는지 확인합니다.
    - '선택된 문장' 좌측의 시계(히스토리) 아이콘을 눌러 방금 번역한 내역이 등록되었는지 확인하고, 클릭 시 복원되는지 검증합니다.
 4. **하이브리드 메타데이터 동기화 (Server Proxy)**:

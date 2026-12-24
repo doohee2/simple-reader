@@ -2,6 +2,8 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import AiAssistantPanel from '@/components/AiAssistantPanel';
 import { useStore } from '@/store/useStore';
 import { useMetadataSync } from '@/hooks/useMetadataSync';
+import { fetchWithSessionRetry } from '@/lib/fetchWithSessionRetry';
+import { DEFAULT_AI_MODEL, DEFAULT_CUSTOM_PROMPT } from '@/lib/constants';
 
 jest.mock('@/store/useStore', () => ({
   useStore: jest.fn(),
@@ -9,6 +11,33 @@ jest.mock('@/store/useStore', () => ({
 
 jest.mock('@/hooks/useMetadataSync', () => ({
   useMetadataSync: jest.fn(),
+}));
+
+jest.mock('@/lib/fetchWithSessionRetry', () => ({
+  fetchWithSessionRetry: jest.fn(),
+}));
+
+jest.mock('dexie-react-hooks', () => ({
+  useLiveQuery: jest.fn(() => []),
+}));
+
+jest.mock('@/lib/db', () => ({
+  __esModule: true,
+  default: {
+    aiHistory: {
+      add: jest.fn().mockResolvedValue(undefined),
+      where: jest.fn().mockReturnValue({
+        equals: jest.fn().mockReturnValue({
+          count: jest.fn().mockResolvedValue(1),
+          sortBy: jest.fn().mockResolvedValue([]),
+          reverse: jest.fn().mockReturnValue({
+            sortBy: jest.fn().mockResolvedValue([]),
+          }),
+        }),
+      }),
+      bulkDelete: jest.fn().mockResolvedValue(undefined),
+    },
+  },
 }));
 
 describe('AiAssistantPanel Integration', () => {
@@ -21,26 +50,38 @@ describe('AiAssistantPanel Integration', () => {
     (useStore as unknown as jest.Mock).mockReturnValue({
       selectedFileId: 'file-123',
       selectedText: '테스트 문장입니다.',
+      setSelectedText: jest.fn(),
       currentPage: 2,
+      actionIntent: null,
+      clearActionIntent: jest.fn(),
+      setTargetPage: jest.fn(),
+      clearSelectedText: jest.fn(),
+      selectedModel: DEFAULT_AI_MODEL,
+      setSelectedModel: jest.fn(),
+      customPrompt: DEFAULT_CUSTOM_PROMPT,
+      setCustomPrompt: jest.fn(),
     });
 
     (useMetadataSync as jest.Mock).mockReturnValue({
       metadataList: [],
+      trashList: [],
       saveMetadata: mockSaveMetadata,
+      updateMetadata: jest.fn(),
       deleteMetadata: mockDeleteMetadata,
+      restoreMetadata: jest.fn(),
+      manualSync: jest.fn(),
+      isSyncing: false,
     });
-
-    global.fetch = jest.fn();
   });
 
   it('should display selected text and page number', () => {
     render(<AiAssistantPanel />);
-    expect(screen.getByText('"테스트 문장입니다."')).toBeInTheDocument();
+    expect(screen.getByDisplayValue('테스트 문장입니다.')).toBeInTheDocument();
     expect(screen.getByText('Page 2')).toBeInTheDocument();
   });
 
   it('should handle translate flow and save memo', async () => {
-    // Mock fetch for streaming response
+    // Mock fetchWithSessionRetry for streaming response
     const mockEncoder = new TextEncoder();
     const stream = new ReadableStream({
       start(controller) {
@@ -50,7 +91,7 @@ describe('AiAssistantPanel Integration', () => {
       }
     });
 
-    (global.fetch as jest.Mock).mockResolvedValue({
+    (fetchWithSessionRetry as jest.Mock).mockResolvedValue({
       ok: true,
       body: stream,
     });
@@ -64,6 +105,19 @@ describe('AiAssistantPanel Integration', () => {
     await waitFor(() => {
       expect(screen.getByText('번역된 문장')).toBeInTheDocument();
     });
+
+    expect(fetchWithSessionRetry).toHaveBeenCalledWith(
+      '/api/translate',
+      expect.objectContaining({
+        method: 'POST',
+        body: JSON.stringify({
+          text: '테스트 문장입니다.',
+          mode: 'translate',
+          customPrompt: DEFAULT_CUSTOM_PROMPT,
+          model: DEFAULT_AI_MODEL,
+        }),
+      })
+    );
 
     // Save as memo
     const saveMemoBtn = screen.getByRole('button', { name: /메모로 저장/i });
