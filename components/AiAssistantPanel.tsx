@@ -7,7 +7,21 @@ import { useMetadataSync } from "@/hooks/useMetadataSync";
 import { useLiveQuery } from "dexie-react-hooks";
 import db from "@/lib/db";
 import { fetchWithSessionRetry } from "@/lib/fetchWithSessionRetry";
-import { AI_MODELS, AiModelId, DEFAULT_AI_MODEL, DEFAULT_CUSTOM_PROMPT, isValidAiModel } from "@/lib/constants";
+import {
+  AI_MODELS,
+  AiModelId,
+  DEFAULT_AI_MODEL,
+  DEFAULT_CUSTOM_PROMPT,
+  isFlashAiModel,
+  isValidAiModel,
+  MAX_CUSTOM_PROMPT_LENGTH,
+  MAX_TRANSLATE_TEXT_LENGTH,
+  PERSONAL_GEMINI_KEY_HEADER,
+} from "@/lib/constants";
+import {
+  getActiveLocalGeminiApiKey,
+  LOCAL_GEMINI_KEY_CHANGED_EVENT,
+} from "@/lib/localGeminiKey";
 
 interface AiAssistantPanelProps {
   forceTab?: "ai" | "memo";
@@ -25,9 +39,47 @@ export default function AiAssistantPanel({ forceTab }: AiAssistantPanelProps = {
     }
   }, [forceTab]);
 
-  const { selectedFileId, selectedText, setSelectedText, currentPage, actionIntent, clearActionIntent, setTargetPage, clearSelectedText, selectedModel, setSelectedModel, customPrompt, setCustomPrompt } = useStore();
-  
-  const effectiveModel: AiModelId = isValidAiModel(selectedModel) ? selectedModel : DEFAULT_AI_MODEL;
+  const {
+    selectedFileId,
+    selectedText,
+    setSelectedText,
+    currentPage,
+    actionIntent,
+    clearActionIntent,
+    setTargetPage,
+    clearSelectedText,
+    selectedModel,
+    setSelectedModel,
+    customPrompt,
+    setCustomPrompt,
+    setIsStorageManagerOpen,
+  } = useStore();
+
+  const [personalApiKey, setPersonalApiKey] = useState<string | null>(() =>
+    getActiveLocalGeminiApiKey()
+  );
+
+  useEffect(() => {
+    const syncLocalKey = () => {
+      setPersonalApiKey(getActiveLocalGeminiApiKey());
+    };
+    syncLocalKey();
+    window.addEventListener(LOCAL_GEMINI_KEY_CHANGED_EVENT, syncLocalKey);
+    window.addEventListener("storage", syncLocalKey);
+    return () => {
+      window.removeEventListener(LOCAL_GEMINI_KEY_CHANGED_EVENT, syncLocalKey);
+      window.removeEventListener("storage", syncLocalKey);
+    };
+  }, []);
+
+  const hasPersonalApiKey = Boolean(personalApiKey);
+  const effectiveModel: AiModelId = hasPersonalApiKey
+    ? isValidAiModel(selectedModel)
+      ? selectedModel
+      : DEFAULT_AI_MODEL
+    : isFlashAiModel(selectedModel)
+      ? selectedModel
+      : DEFAULT_AI_MODEL;
   const effectiveCustomPrompt = customPrompt ?? DEFAULT_CUSTOM_PROMPT;
   const [translationResult, setTranslationResult] = useState("");
   const [isTranslating, setIsTranslating] = useState(false);
@@ -61,28 +113,52 @@ export default function AiAssistantPanel({ forceTab }: AiAssistantPanelProps = {
   }, [selectedText, adjustTextareaHeight]);
 
   const handleTranslate = useCallback(async (mode: "translate" | "summary" = "translate") => {
-    if (!selectedText) return;
-    
+    const trimmedText = selectedText.trim();
+    if (!trimmedText) return;
+
+    const trimmedPrompt = effectiveCustomPrompt.trim();
+    if (trimmedText.length > MAX_TRANSLATE_TEXT_LENGTH) {
+      setError(`선택한 텍스트가 최대 허용 길이(${MAX_TRANSLATE_TEXT_LENGTH.toLocaleString()}자)를 초과했습니다.`);
+      return;
+    }
+    if (trimmedPrompt.length > MAX_CUSTOM_PROMPT_LENGTH) {
+      setError(`추가 요청사항은 최대 ${MAX_CUSTOM_PROMPT_LENGTH.toLocaleString()}자까지 입력할 수 있습니다.`);
+      return;
+    }
+
+    const activePersonalKey = getActiveLocalGeminiApiKey();
+    const requestModel: AiModelId = activePersonalKey
+      ? effectiveModel
+      : isFlashAiModel(effectiveModel)
+        ? effectiveModel
+        : DEFAULT_AI_MODEL;
+
     setIsTranslating(true);
     setTranslationResult("");
     setError(null);
 
     try {
+      const headers: Record<string, string> = {
+        "Content-Type": "application/json",
+      };
+      if (activePersonalKey) {
+        headers[PERSONAL_GEMINI_KEY_HEADER] = activePersonalKey;
+      }
+
       const res = await fetchWithSessionRetry("/api/translate", {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({ 
-          text: selectedText, 
-          mode, 
-          customPrompt: effectiveCustomPrompt.trim(),
-          model: effectiveModel
+        headers,
+        body: JSON.stringify({
+          text: trimmedText,
+          mode,
+          customPrompt: trimmedPrompt,
+          model: requestModel,
         }),
       });
 
       if (!res.ok) {
-        throw new Error("API 요청에 실패했습니다.");
+        const errorBody = await res.json().catch(() => null);
+        throw new Error(errorBody?.error || "API 요청에 실패했습니다.");
       }
 
       if (!res.body) {
@@ -91,7 +167,7 @@ export default function AiAssistantPanel({ forceTab }: AiAssistantPanelProps = {
 
       const reader = res.body.getReader();
       const decoder = new TextDecoder("utf-8");
-      
+
       let done = false;
       let fullResult = "";
       while (!done) {
@@ -109,12 +185,12 @@ export default function AiAssistantPanel({ forceTab }: AiAssistantPanelProps = {
           id: crypto.randomUUID(),
           fileId: selectedFileId,
           type: mode,
-          selectedText,
+          selectedText: trimmedText,
           result: fullResult.trim(),
           createdAt: new Date().toISOString(),
           page: currentPage
         });
-        
+
         const count = await db.aiHistory.where("fileId").equals(selectedFileId).count();
         if (count > 50) {
           const oldItems = await db.aiHistory.where("fileId").equals(selectedFileId).sortBy("createdAt");
@@ -299,7 +375,7 @@ export default function AiAssistantPanel({ forceTab }: AiAssistantPanelProps = {
                   </div>
                 )}
               </div>
-              <div className="bg-surface-container-low border-l-2 border-outline-variant p-3 rounded-r-lg min-h-[60px] flex">
+              <div className="bg-surface-container-low border-l-2 border-outline-variant p-3 rounded-r-lg min-h-[60px] flex flex-col gap-1">
                 <textarea
                   ref={textareaRef}
                   value={selectedText}
@@ -315,6 +391,11 @@ export default function AiAssistantPanel({ forceTab }: AiAssistantPanelProps = {
                   className="w-full bg-transparent border-none resize-none overflow-y-auto min-h-[60px] font-ui-body text-sm leading-relaxed break-all whitespace-pre-wrap text-on-surface focus:outline-none placeholder:text-ui-body placeholder:text-on-surface-variant/70 custom-scrollbar"
                   style={{ fieldSizing: 'content' } as React.CSSProperties}
                 />
+                {selectedText.trim().length > MAX_TRANSLATE_TEXT_LENGTH && (
+                  <p className="text-[11px] text-error text-right font-medium">
+                    {selectedText.trim().length.toLocaleString()} / {MAX_TRANSLATE_TEXT_LENGTH.toLocaleString()}자 (최대 길이 초과)
+                  </p>
+                )}
               </div>
             </div>
 
@@ -355,23 +436,28 @@ export default function AiAssistantPanel({ forceTab }: AiAssistantPanelProps = {
                   value={effectiveModel}
                   onChange={(e) => {
                     const val = e.target.value;
-                    if (isValidAiModel(val)) {
+                    if (isValidAiModel(val) && (hasPersonalApiKey || isFlashAiModel(val))) {
                       setSelectedModel?.(val);
                     }
                   }}
+                  aria-label="AI 모델 선택"
                   className="bg-surface border border-outline-variant rounded-lg px-2 py-2 text-xs text-on-surface focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary transition-all shadow-sm w-[42%]"
                   disabled={isTranslating}
                 >
-                  {AI_MODELS.map((m) => (
-                    <option key={m.id} value={m.id}>
-                      {m.label}
-                    </option>
-                  ))}
+                  {AI_MODELS.map((m) => {
+                    const isLocked = !hasPersonalApiKey && !isFlashAiModel(m.id);
+                    return (
+                      <option key={m.id} value={m.id} disabled={isLocked}>
+                        {isLocked ? `${m.label} (개인 키 필요)` : m.label}
+                      </option>
+                    );
+                  })}
                 </select>
                 <input
                   type="text"
                   placeholder="추가 요청사항 (예: 경어체로 번역, 설명 생략)"
                   value={effectiveCustomPrompt}
+                  maxLength={MAX_CUSTOM_PROMPT_LENGTH}
                   onChange={(e) => setCustomPrompt?.(e.target.value)}
                   onKeyDown={(e) => {
                     if (e.key === "Enter" && selectedText && !isTranslating) {
@@ -381,6 +467,20 @@ export default function AiAssistantPanel({ forceTab }: AiAssistantPanelProps = {
                   className="w-[58%] bg-surface border border-outline-variant rounded-lg px-3 py-2 text-xs text-on-surface placeholder:text-on-surface-variant/50 focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary transition-all shadow-sm"
                   disabled={!selectedText || isTranslating}
                 />
+              </div>
+              <div className="flex items-center justify-between text-[11px] text-on-surface-variant px-0.5">
+                <span className={hasPersonalApiKey ? "text-secondary font-medium" : ""}>
+                  {hasPersonalApiKey
+                    ? "개인 API 키 사용 중 (전체 모델)"
+                    : "서버 공용 키 모드 (Flash 모델 전용)"}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setIsStorageManagerOpen?.(true)}
+                  className="text-primary hover:underline font-medium cursor-pointer"
+                >
+                  개인 키 설정
+                </button>
               </div>
             </div>
             </>

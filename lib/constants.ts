@@ -21,9 +21,25 @@ export const AI_MODEL_IDS = [
   "gemini-4-neon",
 ] as const satisfies readonly [AiModelId, ...AiModelId[]];
 
+export const FLASH_AI_MODEL_IDS = [
+  "gemini-3.5-flash-lite",
+  "gemini-3.8-flash",
+] as const satisfies readonly [AiModelId, ...AiModelId[]];
+
+export type FlashAiModelId = (typeof FLASH_AI_MODEL_IDS)[number];
+
 export const DEFAULT_AI_MODEL: AiModelId = "gemini-3.5-flash-lite";
 export const DEFAULT_CUSTOM_PROMPT = "설명 없이 번역한 결과만";
 
+export const MAX_TRANSLATE_TEXT_LENGTH = 5000;
+export const MAX_CUSTOM_PROMPT_LENGTH = 500;
+export const MAX_PERSONAL_API_KEY_LENGTH = 256;
+export const PERSONAL_GEMINI_KEY_HEADER = "x-gemini-api-key";
+
 export function isValidAiModel(model: unknown): model is AiModelId {
   return typeof model === "string" && (AI_MODEL_IDS as readonly string[]).includes(model);
+}
+
+export function isFlashAiModel(model: unknown): model is FlashAiModelId {
+  return typeof model === "string" && (FLASH_AI_MODEL_IDS as readonly string[]).includes(model);
 }

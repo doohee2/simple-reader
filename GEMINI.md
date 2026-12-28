@@ -104,15 +104,15 @@ simple-reader/
 │       ├── drive/list/route.ts        # 구글 드라이브 내 PDF 파일/폴더 목록 조회 (자체 브라우징, Zod 검증)
 │       ├── drive/download/route.ts    # 구글 드라이브 파일 바이너리(ArrayBuffer) 우회 다운로드 프록시 (Zod 검증)
 │       ├── metadata/sync/route.ts     # Supabase 메타데이터 동기화 프록시 (GET/POST/DELETE, Zod 검증·화이트리스트 업서트·에러 위생화)
-│       └── translate/route.ts         # 제미나이 AI 번역/요약 스트리밍 엔드포인트 (모델 화이트리스트/커스텀 프롬프트 지원)
+│       └── translate/route.ts         # 제미나이 AI 번역/요약 스트리밍 엔드포인트 (개인 API 키/허용 이메일 검증/Flash 제한/길이 상한)
 ├── components/
 │   ├── Providers.tsx                  # NextAuth SessionProvider(refetchWhenOffline=false) 및 React Query QueryClientProvider 래퍼
 │   ├── Header.tsx                     # 상단 헤더. 로고 버튼(앱 정보 모달), 파일명(도서 정보 모달), 오프라인 배지, 테마, 로그인
 │   ├── Workspace.tsx                  # 메인 작업 영역. 데스크탑(좌우 분할) / 모바일(상하 시트) 레이아웃
 │   ├── PdfViewer.tsx                  # 줌/스크롤 13대 엔진 적용 PDF 뷰어, LazyPage, 가장자리 탭/퀵 줌, 텍스트 드래그 플로팅 툴팁
-│   ├── AiAssistantPanel.tsx           # AI 번역/요약(모델 선택·프롬프트), 번역 히스토리, 메모·책갈피 관리 및 휴지통
+│   ├── AiAssistantPanel.tsx           # AI 번역/요약(개인 키/Flash 제한·모델 선택·프롬프트), 번역 히스토리, 메모·책갈피 관리 및 휴지통
 │   ├── DrivePickerModal.tsx           # 구글 드라이브 탐색기 모달 (폴더 서재 핀 고정 기능 포함)
-│   ├── StorageManagerModal.tsx        # 로컬 저장소 관리자 UI ('내 서재', 캐시/메타데이터 통계 확인 및 삭제)
+│   ├── StorageManagerModal.tsx        # 로컬 저장소 관리자 UI ('내 서재', 캐시/메타데이터 통계·삭제 및 하단 개인 Gemini API 키 설정)
 │   ├── BookInfoModal.tsx              # 현재 열린 PDF 도서 정보(파일명, 용량, 활성 메모/책갈피 개수) 확인 모달
 │   ├── DownloadProgressModal.tsx      # 구글 드라이브 파일 다운로드 확인(confirm)/진행률(%) 표시 및 프록시 우회 확인 모달
 │   ├── MobileBottomSheet.tsx          # 모바일 전용 하단 드래그블 시트 (자유 높이 비율 저장, AI 패널 및 메모 연동)
@@ -127,7 +127,11 @@ simple-reader/
 │   ├── db.ts                          # Dexie.js 스키마 정의 (pdfCache, pdfMetadata, aiHistory 테이블 및 통계 유틸)
 │   ├── fetchWithSessionRetry.ts       # 401 Unauthorized 감지 시 세션 자동 리프레시 및 투명 1회 재시도 헬퍼
 │   ├── supabase.ts                    # Supabase 클라이언트 ('server-only' 격리, 안전한 서버 전용 DB 클라이언트)
-│   └── constants.ts                   # 앱 버전·안내 문구 및 Gemini AI 모델 목록·화이트리스트(`AI_MODELS`, `AI_MODEL_IDS`, `isValidAiModel`) 공용 상수
+│   ├── localGeminiKey.ts              # 브라우저 로컬 저장소 기반 개인 Gemini API 키(BYOK) 관리 및 변경 이벤트 유틸
+│   ├── aiAuth.ts                      # 서버 환경변수(`AI_ALLOWED_EMAILS`) 콤마 구분 허용 이메일 검증 유틸
+│   └── constants.ts                   # 앱 버전·안내 문구, AI 모델/Flash 화이트리스트(`AI_MODEL_IDS`, `FLASH_AI_MODEL_IDS`), 입력 길이 상한 공용 상수
+├── .agents/
+│   └── environment.json               # Antigravity 클라우드 원격 개발환경 의존성 설치(`npm ci`) 설정
 ├── public/
 │   ├── manifest.json                  # PWA 앱 매니페스트
 │   └── icons/                         # 192x192 / 512x512 PWA 앱 아이콘
@@ -168,12 +172,16 @@ simple-reader/
 - **텍스트 캡처 플로팅 툴팁**: PDF 문장을 드래그하면 선택 영역 상단에 플로팅 툴바가 즉시 표시되어 클릭 한 번으로 **`번역하기`**, **`메모 추가`**를 실행할 수 있습니다. (`요약`은 AI 패널 내부 버튼으로 실행)
 - **도서 정보 모달 (`BookInfoModal`)**: 상단 헤더에 표시된 현재 열람 중인 PDF 파일명을 클릭하면, 파일 전체 제목과 용량(MB), 현재 문서에 작성된 활성 메모 및 책갈피 개수를 요약해 보여줍니다.
 
-### 4. 제미나이 AI 번역/요약, 모델·프롬프트 커스텀 및 히스토리 (`AiAssistantPanel`)
+### 4. 제미나이 AI 번역/요약, 개인 키(BYOK)·접근 제어 및 히스토리 (`AiAssistantPanel`)
 - **실시간 스트리밍 답변 및 직접 입력 지원**: PDF에서 드래그한 문장뿐만 아니라 입력창에 직접 텍스트를 타이핑하거나 수정하여 질의할 수 있으며, 토큰 단위 실시간 스트리밍 출력을 지원합니다.
-- **AI 모델 선택 및 커스텀 프롬프트**:
-  - 드롭다운을 통해 **`빠름 (3.5 Flash-Lite)` (`gemini-3.5-flash-lite`, 기본값)**, **`균형 (3.8 Flash)` (`gemini-3.8-flash`)**, **`고품질 (4 Hydrogen)` (`gemini-4-hydrogen`)**, **`정밀 (4 Neon)` (`gemini-4-neon`)** 중 원하는 Stable 모델을 실시간으로 선택할 수 있으며, 선택한 모델과 커스텀 프롬프트는 `localStorage`에 영속화됩니다.
+- **개인 API 키(BYOK) 및 서버 공용 키 접근 제어**:
+  - `'내 서재'`(`StorageManagerModal`) 하단에서 로그인·로그아웃 여부와 관계없이 개인 Gemini API 키를 브라우저 로컬 저장소(`localStorage`)에 보관하고 체크박스로 활성화할 수 있습니다.
+  - **개인 API 키 활성화 시**: 요청 헤더(`x-gemini-api-key`)로 전달해 서버 DB 저장·로깅 없이 즉시 호출하며, 로그인 여부와 무관하게 전체 모델(`3.5 Flash-Lite`, `3.8 Flash`, `4 Hydrogen`, `4 Neon`)을 사용할 수 있습니다.
+  - **개인 API 키 미사용 시**: 서버 공용 `GEMINI_API_KEY`를 사용하되, 서버 환경변수 `AI_ALLOWED_EMAILS`(콤마 구분 이메일 화이트리스트, 미설정 시 fail-closed)에 등록된 로그인 계정만 통과시키며 **항상 Flash 모델(`gemini-3.5-flash-lite`, `gemini-3.8-flash`)만 허용**합니다.
+- **AI 모델 선택, 커스텀 프롬프트 및 입력 길이 제한**:
+  - 드롭다운을 통해 **`빠름 (3.5 Flash-Lite)` (`gemini-3.5-flash-lite`, 기본값)**, **`균형 (3.8 Flash)` (`gemini-3.8-flash`)**, **`고품질 (4 Hydrogen)` (`gemini-4-hydrogen`)**, **`정밀 (4 Neon)` (`gemini-4-neon`)** 중 허용된 Stable 모델을 실시간으로 선택할 수 있으며, 선택한 모델과 커스텀 프롬프트는 `localStorage`에 영속화됩니다.
   - 추가 요청사항 입력창(기본값: `"설명 없이 번역한 결과만"`)을 통해 `"경어체로 번역"`, `"전문용어 원문 병기"` 등 사용자 맞춤 지시사항을 즉시 반영할 수 있습니다.
-  - 백엔드(`/api/translate`)에서는 `lib/constants.ts` 기반 Zod 화이트리스트(`AI_MODEL_IDS`)로 허용된 모델만 검증하며, `translate` 모드 요청 시 `gemini-3.5-flash-lite`에는 `ThinkingLevel.MINIMAL`, `gemini-3.8-flash`와 `gemini-4-hydrogen`에는 `ThinkingLevel.LOW`를 적용해 첫 응답 지연과 토큰 소모를 최적화합니다.
+  - 백엔드(`/api/translate`) 및 프론트엔드에서 입력 길이 상한(**텍스트 최대 5,000자, 추가 요청 최대 500자**)을 강제하며, `lib/constants.ts` 기반 Zod 화이트리스트(`AI_MODEL_IDS`, `FLASH_AI_MODEL_IDS`) 검증 및 `translate` 모드 경량 `thinkingConfig`(`MINIMAL`/`LOW`)를 적용합니다.
 - **AI 질의 히스토리 자동 보관 (Auto Pruning)**:
   - 번역이나 요약을 실행할 때마다 캡처한 원문 문장, AI 답변, 페이지 번호가 로컬 `aiHistory` 테이블에 자동 저장됩니다.
   - 파일당 **최대 50개**의 최신 내역만 유지하며 초과 시 가장 오래된 기록을 자동 삭제하여 용량을 최적화합니다.
@@ -190,6 +198,7 @@ simple-reader/
 ### 6. 로컬 저장소 관리자 ('내 서재', `StorageManagerModal`)
 - **통합 서재 현황 시각화**: 기기에 바이너리가 캐시된 PDF(`드라이브 (캐시됨)`, `기기 파일 (오프라인 전용)`)뿐만 아니라, 캐시는 비워졌지만 클라우드/로컬에 메모·책갈피 기록이 남아있는 문서(`드라이브에만 있음`)까지 통합하여 용량(MB), 메모 수, 책갈피 수, 최종 열람일을 한눈에 보여줍니다.
 - **항목 클릭 즉시 열람 및 데이터 정리**: 목록의 책을 클릭하면 즉시 해당 책을 뷰어에서 열며, 개별 항목 삭제 또는 전체 삭제 시 로컬 PDF 캐시(`pdfCache`)와 로컬/서버의 메타데이터(`pdfMetadata`)를 일괄 정리합니다. (`aiHistory`는 별도 보관)
+- **개인 Gemini API 키 설정 (하단 섹션)**: 로그인/로그아웃 여부와 무관하게 모달 하단에서 개인 Gemini API 키를 마스킹 입력·저장·삭제하고 체크박스로 사용 여부를 전환할 수 있습니다. (별도 `localStorage` 키에 로컬 전용 보관)
 
 ### 7. 앱 정보 모달 및 개인정보 보호 연동 (`Header`)
 - **헤더 로고 인터랙션**: 헤더 좌측의 `menu_book` 아이콘뿐만 아니라 `Simple Reader` 타이틀 텍스트 전체를 클릭하여 앱 정보 창을 팝업할 수 있습니다.
@@ -282,9 +291,10 @@ simple-reader/
 
 ### **E. 보안 하드닝 (Zero-Leak & Security Hardening)**
 1. **환경변수 격리 (Zero-Leak)**:
-   - `GEMINI_API_KEY`, `GOOGLE_CLIENT_SECRET`, `AUTH_SECRET`/`NEXTAUTH_SECRET`, `SUPABASE_URL`, `SUPABASE_SECRET_KEY` 등 모든 기밀 키에서 `NEXT_PUBLIC_` 접두사를 완전히 제거하여 브라우저 자바스크립트 번들에 포함되지 않도록 보장합니다.
-2. **입력 검증, 모델 화이트리스트 및 에러 메시지 위생화**:
-   - 모든 API 요청(`/api/drive/*`, `/api/translate`, `/api/metadata/sync`)은 `zod` 스키마를 통해 검증하며(`/api/translate`는 허용된 Gemini 모델 화이트리스트 `AI_MODEL_IDS`만 통과), 외부 통신 및 DB 오류 시 상세 스택 트레이스·원문 에러는 서버 콘솔에만 남기고 클라이언트에는 `"요청을 처리할 수 없습니다."`로 위생화하여 반환합니다.
+   - `GEMINI_API_KEY`, `AI_ALLOWED_EMAILS`, `GOOGLE_CLIENT_SECRET`, `AUTH_SECRET`/`NEXTAUTH_SECRET`, `SUPABASE_URL`, `SUPABASE_SECRET_KEY` 등 모든 기밀·권한 키에서 `NEXT_PUBLIC_` 접두사를 완전히 제거하여 브라우저 자바스크립트 번들에 포함되지 않도록 보장합니다.
+2. **입력 검증, 모델/이메일 화이트리스트 및 에러 메시지 위생화**:
+   - 모든 API 요청(`/api/drive/*`, `/api/translate`, `/api/metadata/sync`)은 `zod` 스키마를 통해 검증합니다. `/api/translate`는 입력 길이 상한(텍스트 최대 5,000자, 추가 요청 최대 500자) 및 허용 모델 화이트리스트(`AI_MODEL_IDS`)를 강제하며, 개인 API 키 미사용 시 `AI_ALLOWED_EMAILS`에 등록된 계정만 서버 공용 키(`FLASH_AI_MODEL_IDS` 전용)로 통과시킵니다.
+   - 개인 API 키(`x-gemini-api-key`)는 서버 DB에 저장하거나 로그에 남기지 않으며, 외부 통신 및 DB 오류 시 상세 스택 트레이스·원문 에러는 서버 콘솔에만 기록하고 클라이언트에는 위생화된 에러 메시지만 반환합니다.
 3. **Vercel 6대 강력 HTTP 보안 헤더 (`next.config.ts`)**:
    - `Content-Security-Policy` (CSP): 안전한 외부 폰트/CDN만 허용하고 비인가 스크립트 실행 차단
    - `Strict-Transport-Security` (HSTS): 2년간 HTTPS 접속 강제
@@ -308,8 +318,9 @@ GOOGLE_CLIENT_SECRET=your-google-client-secret
 AUTH_URL=http://localhost:3000       # 또는 NEXTAUTH_URL (배포 시 실제 도메인)
 AUTH_SECRET=your-random-secret-key-32-chars-minimum  # 또는 NEXTAUTH_SECRET
 
-# Google Gemini AI API 키 (Google AI Studio)
+# Google Gemini AI API 키 및 서버 공용 키 허용 이메일 목록 (콤마 구분, 미설정 시 차단)
 GEMINI_API_KEY=AIzaSyYourGeminiApiKeyHere
+AI_ALLOWED_EMAILS=user1@gmail.com,user2@gmail.com
 
 # Supabase 백엔드 전용 자격 증명 (NEXT_PUBLIC_ 접두사 없음, 서버 API 프록시 전용)
 SUPABASE_URL=https://your-project.supabase.co
@@ -317,7 +328,7 @@ SUPABASE_SECRET_KEY=sb_secret_your-supabase-secret-key
 ```
 
 > [!IMPORTANT]
-> **Vercel 배포 시 주의사항**: `SUPABASE_URL` 및 `SUPABASE_SECRET_KEY` 2개만 서버 전용(Vercel Serverless Function) 환경변수로 등록하며, `NEXT_PUBLIC_` 접두사를 붙이지 않아야 완벽한 정보 은닉이 유지됩니다.
+> **Vercel 배포 시 주의사항**: `SUPABASE_URL`, `SUPABASE_SECRET_KEY`, `GEMINI_API_KEY`, `AI_ALLOWED_EMAILS`는 모두 서버 전용(Vercel Serverless Function) 환경변수로 등록하며, `NEXT_PUBLIC_` 접두사를 붙이지 않아야 완벽한 정보 은닉이 유지됩니다. `AI_ALLOWED_EMAILS`가 비어 있으면 서버 공용 AI 키 호출이 모두 차단되며, 사용자는 `'내 서재'`에서 개인 Gemini API 키를 입력해 이용할 수 있습니다.
 
 ---
 
