@@ -260,7 +260,7 @@ export default function StorageManagerModal({ isOpen, onClose }: StorageManagerM
                   onChange={(e) => handleTogglePersonalApiKey(e.target.checked)}
                   className="w-4 h-4 accent-primary cursor-pointer"
                 />
-                <span>개인 Gemini API 키 사용 (체크 시 이 브라우저 로컬 키 적용)</span>
+                <span>개인 Gemini API 키 사용</span>
               </label>
 
               <div className="flex flex-col sm:flex-row gap-2">
@@ -316,8 +316,7 @@ export default function StorageManagerModal({ isOpen, onClose }: StorageManagerM
               )}
 
               <p className="text-xs text-on-surface-variant leading-relaxed">
-                입력한 키는 이 브라우저의 로컬 저장소(localStorage)에만 보관되며 서버 DB에 저장되지 않습니다.
-                로그인/로그아웃과 무관하게 체크 상태일 때 개인 키가 적용되며, 미사용 시에는 허용된 계정에 한해 서버 공용 키(Flash 모델 전용)로 동작합니다. 공용 PC에서는 사용 후 반드시 삭제해 주세요.
+                키는 이 브라우저에만 저장되며 서버에는 저장되지 않습니다. 미사용 시 허용된 계정만 Flash 모델로 이용할 수 있습니다.
               </p>
             </div>
           </div>
